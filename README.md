@@ -52,3 +52,21 @@ Links contain the map after #map=. Anyone who can read the link can read the coo
 ## Data and license
 
 Own code is MIT. See [NOTICE](NOTICE) for third-party terms and [GeoNames](https://www.geonames.org/) attribution. Run sha256sum -c data/SHA256SUMS to verify the included datasets. Keep the notices when redistributing.
+
+## Offline atlas updates
+
+Python 3.11+ can package the reviewed background and city index without network access.
+Run from the checkout root. Share the printed SHA-256 through a trusted channel.
+
+```sh
+python3 atlas.py pack atlas.tar 2026-11-25
+python3 atlas.py stage atlas.tar "$TRUSTED_SHA256" ../next-release/data
+```
+
+Use a fresh release directory with the same code and no data directory. Staging
+compares IDs against the checkout running the command, validates both files
+and installs them together. Review removals, coverage and NOTICE before switching.
+Run `bun test` and `bun run build` inside the staged checkout with dependencies
+already installed. Switch the deployment to that release and restart its server.
+Keep the previous release for rollback. Existing author documents remain separate.
+The self-contained HTML includes its background at build time.
