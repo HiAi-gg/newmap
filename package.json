@@ -1,0 +1,29 @@
+{
+  "name": "@hiai-gg/newmap",
+  "version": "0.1.0-alpha.1",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./dist/standalone.d.ts",
+      "import": "./dist/newmap.mjs"
+    }
+  },
+  "scripts": {
+    "start": "bun server.ts",
+    "test": "bun test",
+    "check": "tsc --noEmit",
+    "build": "bun server.ts export && tsc --emitDeclarationOnly"
+  },
+  "dependencies": {
+    "d3": "7.9.0",
+    "topojson-client": "3.1.0"
+  },
+  "devDependencies": {
+    "@types/d3": "^7.4.3",
+    "@types/topojson-client": "^3.1.5",
+    "@types/bun": "^1.3.8",
+    "typescript": "^6.0.3"
+  }
+}

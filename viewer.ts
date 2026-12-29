@@ -1,0 +1,157 @@
+import {
+  mount,
+  parseData,
+  compose,
+  decode,
+  validate,
+  search,
+  distanceKm,
+  type MapSpec,
+} from "./standalone";
+if (window.self !== window.top) document.documentElement.classList.add("embed");
+const get = <T extends HTMLElement = HTMLElement>(id: string) =>
+  document.getElementById(id) as T;
+const demo: MapSpec = {
+  version: 1,
+  markers: ["Lisbon", "Porto", "Madrid"].flatMap(search),
+  flight: true,
+};
+let current = demo,
+  app: ReturnType<typeof mount> | undefined,
+  epoch = 0;
+function show(data: unknown) {
+  get("results").replaceChildren();
+  const spec = validate(data);
+  current = spec;
+  if (app) app.update(spec);
+  else
+    app = mount(get("map"), spec, (id) => {
+      get("status").textContent =
+        current.markers.find((m) => m.id === id)?.label ?? "";
+    });
+  const link = get<HTMLAnchorElement>("link");
+  link.hidden = true;
+  get("embed").hidden = true;
+  get<HTMLSelectElement>("style").value = spec.style ?? "light";
+  get<HTMLAnchorElement>("save").href =
+    "data:application/json," + encodeURIComponent(JSON.stringify(spec));
+  if (location.protocol.startsWith("http")) {
+    const out = compose(spec, location.origin + location.pathname);
+    if (out.url) {
+      link.href = out.url;
+      link.hidden = false;
+      get("embed").hidden = false;
+    }
+  }
+  get("play").hidden = get("pause").hidden = !spec.flight;
+  get("status").textContent = spec.flight
+    ? Math.round(distanceKm(spec.markers.map((m) => m.coordinates))) +
+      " km · great circle"
+    : "";
+}
+async function load() {
+  const seq = ++epoch;
+  try {
+    if (location.hash.startsWith("#src=")) {
+      const source = new URL(decodeURIComponent(location.hash.slice(5)));
+      if (source.protocol !== "https:" || source.username || source.password)
+        throw Error();
+      if (
+        !confirm(
+          "Load public data directly from " +
+            source.origin +
+            "? This reveals your IP to that site.",
+        )
+      )
+        return;
+      const response = await fetch(source, {
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        redirect: "error",
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok || !response.body) throw Error();
+      const reader = response.body.getReader(),
+        decoder = new TextDecoder();
+      let bytes = 0,
+        text = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        bytes += value.length;
+        if (bytes > 2000000) {
+          await reader.cancel();
+          throw Error();
+        }
+        text += decoder.decode(value, { stream: true });
+      }
+      if (epoch === seq) show(parseData(text + decoder.decode()));
+    } else show(location.hash ? decode(location.hash) : demo);
+  } catch {
+    if (epoch === seq) {
+      app?.destroy();
+      app = undefined;
+      get("status").textContent =
+        "Cannot open this map. Check data and origin permissions.";
+    }
+  }
+}
+get("style").onchange = () =>
+  show({ ...current, style: get<HTMLSelectElement>("style").value });
+get("file").onchange = async () => {
+  const file = get<HTMLInputElement>("file").files?.[0];
+  if (!file) return;
+  try {
+    ++epoch;
+    if (file.size > 2000000) throw Error();
+    show(parseData(await file.text()));
+  } catch {
+    get("status").textContent =
+      "Invalid data. Use NewMap JSON, GeoJSON or CSV with lon,lat,label.";
+  }
+};
+get("embed").onclick = () =>
+  prompt(
+    "Copy iframe",
+    compose(current, location.origin + location.pathname).iframe,
+  );
+get("play").onclick = () => app?.play();
+get("pause").onclick = () => app?.pause();
+get("reset").onclick = () => {
+  ++epoch;
+  show(demo);
+};
+get("find").onsubmit = async (e) => {
+  e.preventDefault();
+  const q = get<HTMLInputElement>("q").value;
+  const results = get("results");
+  results.replaceChildren();
+  try {
+    const rows =
+      location.protocol === "file:"
+        ? search(q)
+        : await fetch("/v2/places?q=" + encodeURIComponent(q), {
+            cache: "no-store",
+          }).then((r) => r.json());
+    if (!rows.length) results.textContent = "No matching place";
+    for (const place of rows) {
+      const b = document.createElement("button");
+      b.textContent = place.label + " " + (place.country ?? "");
+      b.onclick = () => {
+        show({
+          version: 1,
+          markers: [...current.markers.filter((m) => m.id !== place.id), place],
+          style: current.style,
+          flight: true,
+        });
+        results.replaceChildren();
+      };
+      results.append(b);
+    }
+  } catch {
+    results.textContent = "Search unavailable";
+  }
+};
+addEventListener("hashchange", load);
+void load();

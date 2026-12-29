@@ -1,0 +1,54 @@
+# NewMap by HiAi
+
+Create a map from coordinates, CSV or GeoJSON, then share a link or embed it. NewMap runs locally without a login, API key, database or analytics. This is an early preview.
+
+## Run locally
+
+Use Bun 1.4. Install dependencies once, then run offline.
+
+```sh
+bun install --frozen-lockfile
+bun run check
+bun test
+bun run build
+bun start
+```
+
+Open [the viewer](http://127.0.0.1:48591/) or open dist/index.html directly. The standalone HTML searches three example cities. The local server searches 237,395 GeoNames settlements, with prefix matching, an optional country filter and a limited alias list. City coverage and search languages are incomplete. No live geocoder is required.
+
+## Embed via JavaScript
+
+Copy dist/newmap.mjs next to your HTML. Serve both files from one origin.
+
+```html
+<div id="travel"></div>
+<script type="module">
+import { mount, itinerary } from './newmap.mjs'
+const trip = itinerary([
+  { id: 'a', name: 'Lisbon', lon: -9.14, lat: 38.72 },
+  { id: 'b', name: 'Porto', lon: -8.61, lat: 41.15 }
+])
+const map = mount(document.querySelector('#travel'), {...trip, flight:true})
+map.play()
+</script>
+```
+
+Use map.update(spec), map.pause() and map.destroy(). Pass a third argument to mount to handle point selection by ID. parseData(text) reads MapSpec v1, CSV (lon,lat,label) or GeoJSON FeatureCollection (Point, LineString, Polygon and MultiPolygon). Country values use three-digit numeric codes as keys. Styles include light, night and heat. The route function accepts a caller-supplied path provider. Great-circle distances are estimates. The viewer is for overview maps, not turn-by-turn navigation.
+
+## HTTP and MCP
+
+```sh
+curl 'http://127.0.0.1:48591/v2/places?q=Porto&country=PT'
+curl -H 'Content-Type: application/json' http://127.0.0.1:48591/v2/compose \
+  -d '{"version":1,"markers":[{"id":"pt","label":"Porto","coordinates":[-8.61,41.15]}]}'
+```
+
+For JSON-RPC over HTTP, POST initialize, notifications/initialized, tools/list and tools/call to /mcp. The preview implements search_places and compose_map. Use the same arguments as the corresponding HTTP requests. Check interoperability with your client before use. The loopback server is intended for local development.
+
+## Sharing and privacy
+
+Links contain the map after #map=. Anyone who can read the link can read the coordinates. The server processes requests in memory. Long maps return a file-ready spec with a warning instead of a link. For an updating public source, use #src= followed by an encoded HTTPS URL. The viewer asks for confirmation before contacting that origin. Allow CORS at the source. Keep private maps in your own application. Do not put credentials in URLs.
+
+## Data and license
+
+Own code is MIT. See [NOTICE](NOTICE) for third-party terms and [GeoNames](https://www.geonames.org/) attribution. Run sha256sum -c data/SHA256SUMS to verify the included datasets. Keep the notices when redistributing.

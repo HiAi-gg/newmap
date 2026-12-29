@@ -1,0 +1,239 @@
+import { geoEquirectangular, geoPath } from "d3";
+import { feature } from "topojson-client";
+import type { Topology, GeometryCollection } from "topojson-specification";
+import world from "./data/countries-110m.json";
+import { validate, type MapSpec } from "./spec";
+export * from "./spec";
+export * from "./layers";
+export * from "./catalog";
+import { geoInterpolate } from "d3";
+const land = feature(
+  world as unknown as Topology,
+  world.objects.countries as unknown as GeometryCollection,
+);
+export function mount(
+  host: HTMLElement,
+  initial: MapSpec,
+  onSelect?: (markerId: string) => void,
+) {
+  const canvas = document.createElement("canvas"),
+    list = document.createElement("ol");
+  canvas.style.width = "100%";
+  const ctx = canvas.getContext("2d")!;
+  let spec = validate(initial);
+  const legend = document.createElement("div");
+  let hits: { x: number; y: number; id: string }[] = [],
+    phase = 0,
+    frame = 0;
+  let selected = "";
+  function select(id: string) {
+    selected = id;
+    Array.from(list.querySelectorAll("button")).forEach((el, i) =>
+      el.setAttribute("aria-pressed", String(spec.markers[i].id === id)),
+    );
+    draw(false);
+    onSelect?.(id);
+  }
+  canvas.onclick = (e) => {
+    const hit = hits.find(
+      (p) => Math.hypot(p.x - e.offsetX, p.y - e.offsetY) < 15,
+    );
+    if (hit) select(hit.id);
+  };
+  function draw(refresh = true) {
+    const w = Math.max(host.clientWidth, 240),
+      h = host.closest(".embed")
+        ? Math.max(180, window.innerHeight - 118)
+        : Math.max(280, Math.min(w * 0.55, 540));
+    canvas.width = w * 2;
+    canvas.height = h * 2;
+    canvas.style.height = h + "px";
+    ctx.scale(2, 2);
+    const dark = spec.style === "night",
+      accent = spec.accent ?? (dark ? "#39d8b6" : "#065564");
+    ctx.fillStyle = dark ? "#0c1827" : "#e2f1f8";
+    ctx.fillRect(0, 0, w, h);
+    const coords = [
+      ...spec.markers.map((m) => m.coordinates),
+      ...(spec.lines ?? []).flat(),
+      ...(spec.polygons ?? []).flat(2),
+    ];
+    const projection = fitMarkers(
+      spec.values || !coords.length
+        ? [
+            [-180, -90],
+            [180, 90],
+          ]
+        : coords,
+      w,
+      h,
+    );
+    const path = geoPath(projection, ctx);
+    const vals = Object.values(spec.values ?? {}),
+      min = Math.min(...vals),
+      max = Math.max(...vals);
+    const known = new Set(land.features.map((f) => String(f.id)));
+    for (const f of land.features) {
+      ctx.beginPath();
+      path(f);
+      const value = spec.values?.[String(f.id)];
+      ctx.fillStyle =
+        value === undefined
+          ? dark
+            ? "#30445b"
+            : "#fcf8ed"
+          : "hsl(174 58% " +
+            (76 - (48 * (value - min)) / (max - min || 1)) +
+            "%)";
+      ctx.fill();
+      ctx.strokeStyle = dark ? "#576d85" : "#a3b6ae";
+      ctx.lineWidth = 0.75;
+      ctx.stroke();
+    }
+    const missing = Object.keys(spec.values ?? {}).filter(
+      (id) => !known.has(id),
+    );
+    legend.textContent = vals.length
+      ? "Min " +
+        min +
+        " · Max " +
+        max +
+        (missing.length ? " · Unknown: " + missing.join(", ") : "")
+      : "";
+    for (const rings of spec.polygons ?? []) {
+      ctx.beginPath();
+      for (const ring of rings) {
+        ring.forEach((p, i) => {
+          const [x, y] = projection(p)!;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.closePath();
+      }
+      ctx.fillStyle = accent + "44";
+      ctx.fill("evenodd");
+      ctx.strokeStyle = accent;
+      ctx.stroke();
+    }
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = accent;
+    for (const points of spec.lines ?? []) {
+      ctx.beginPath();
+      path({ type: "LineString", coordinates: points });
+      ctx.stroke();
+    }
+    if (spec.flight && spec.markers.length > 1) {
+      const pts = spec.markers.map((m) => m.coordinates);
+      ctx.beginPath();
+      path({ type: "LineString", coordinates: pts });
+      ctx.stroke();
+      const progress = phase * (pts.length - 1),
+        index = Math.min(pts.length - 2, Math.floor(progress));
+      const [x, y] = projection(
+        geoInterpolate(pts[index], pts[index + 1])(progress - index),
+      )!;
+      ctx.fillStyle = "#ff8635";
+      ctx.beginPath();
+      ctx.arc(x, y, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    hits = [];
+    if (refresh) list.replaceChildren();
+    spec.markers.forEach((m, i) => {
+      const [x, y] = projection(m.coordinates)!;
+      hits.push({ x, y, id: m.id });
+      if (selected === m.id) {
+        ctx.strokeStyle = "#ff8731";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(x, y, 17, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (spec.style === "heat") {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, 36);
+        g.addColorStop(0, "#ff4400bb");
+        g.addColorStop(1, "#ffbe0000");
+        ctx.fillStyle = g;
+        ctx.fillRect(x - 36, y - 36, 72, 72);
+      } else {
+        ctx.fillStyle = accent;
+        ctx.beginPath();
+        ctx.arc(x, y, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "white";
+        ctx.textAlign = "center";
+        ctx.font = "bold 12px sans-serif";
+        ctx.fillText(String(i + 1), x, y + 4);
+      }
+      if (!refresh) return;
+      const li = document.createElement("li");
+      const button = document.createElement("button");
+      button.textContent = m.label;
+      button.onclick = () => select(m.id);
+      button.setAttribute("aria-pressed", String(m.id === selected));
+      li.append(button);
+      list.append(li);
+    });
+  }
+  host.replaceChildren(canvas, legend, list);
+  const observer = new ResizeObserver(() => draw(false));
+  observer.observe(host);
+  draw();
+  return {
+    play() {
+      if (
+        frame ||
+        !spec.flight ||
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      )
+        return;
+      const start = performance.now() - phase * 6000;
+      function tick(t: number) {
+        phase = Math.max(0, Math.min(1, (t - start) / 6000));
+        draw(false);
+        frame = phase < 1 ? requestAnimationFrame(tick) : 0;
+        if (!frame) phase = 0;
+      }
+      frame = requestAnimationFrame(tick);
+    },
+    pause() {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    },
+    update(next: MapSpec) {
+      spec = validate(next);
+      selected = "";
+      cancelAnimationFrame(frame);
+      frame = 0;
+      phase = 0;
+      draw();
+    },
+    destroy() {
+      cancelAnimationFrame(frame);
+      legend.remove();
+      observer.disconnect();
+      canvas.remove();
+      list.remove();
+    },
+  };
+}
+
+export function fitMarkers(coords: [number, number][], w: number, h: number) {
+  const bounds = (axis: 0 | 1) => {
+    const values = coords.map((c) => c[axis]);
+    const min = Math.min(...values),
+      max = Math.max(...values);
+    return { center: (min + max) / 2, range: max - min };
+  };
+  const x = bounds(0),
+    y = bounds(1);
+  const scale = Math.min(
+    4000,
+    ((w - 72) * 180) / Math.PI / x.range,
+    ((h - 72) * 180) / Math.PI / y.range,
+  );
+  return geoEquirectangular()
+    .scale(scale)
+    .center([x.center, y.center])
+    .translate([w / 2, h / 2]);
+}
