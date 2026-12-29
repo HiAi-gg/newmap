@@ -81,3 +81,22 @@ first render with `{select, destroy}`, cancel work on abort and reject on
 failure. Set `provider.attribution` to the required credit. A failed or slow
 provider falls back to the overview after eight seconds. `map.world()`
 returns immediately and preserves the selected stop. No tile server is enabled by default.
+
+## Try an example
+
+Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v0.1.0-alpha.3/offline.html)
+and one file from [examples](examples). Open the viewer, choose the file and
+check the numbered stops, shaded areas or route. Export JSON to keep your edits.
+
+| File | Expected result |
+| --- | --- |
+| [flight.csv](examples/flight.csv) | Three stops from Lisbon to Madrid via Porto |
+| [areas.json](examples/areas.json) | Five countries shaded by fictional values |
+| [route.geojson](examples/route.geojson) | Two points, a schematic line and a sample polygon |
+
+To try embedding, copy the JavaScript example above and open it on a local web
+server. If you want to share your experience, open a GitHub issue with the
+version, elapsed time to first map, environment and any confusing step.
+Only include public data. A public integration URL is optional.
+
+[Release history](CHANGELOG.md)

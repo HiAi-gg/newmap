@@ -98,3 +98,12 @@ test("no legacy storage endpoint and no caching", async () => {
   expect(r.status).toBe(404);
   expect(r.headers.get("cache-control")).toBe("no-store");
 });
+
+test("published example files survive link round trips", async () => {
+  for (const name of ["flight.csv", "areas.json", "route.geojson"]) {
+    const data = parseData(await Bun.file(import.meta.dir + "/examples/" + name).text());
+    const link = compose(data, base).url;
+    expect(link).toBeTruthy();
+    expect(decode(new URL(link!).hash)).toEqual(data);
+  }
+});
