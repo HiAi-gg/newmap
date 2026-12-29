@@ -26,13 +26,13 @@ export function mount(
     phase = 0,
     frame = 0;
   let selected = "";
-  function select(id: string) {
+  function select(id: string, notify = true) {
     selected = id;
     Array.from(list.querySelectorAll("button")).forEach((el, i) =>
       el.setAttribute("aria-pressed", String(spec.markers[i].id === id)),
     );
     draw(false);
-    onSelect?.(id);
+    if (notify) onSelect?.(id);
   }
   canvas.onclick = (e) => {
     const hit = hits.find(
@@ -68,12 +68,30 @@ export function mount(
       w,
       h,
     );
+    // At city scale the coarse atlas coastline is misleading. Use a schematic grid.
+    const local = projection.scale() > 15000;
+    if (local) {
+      ctx.fillStyle = dark ? "#122537" : "#edf5f2";
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = dark ? "#294357" : "#d7e5df";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = 0; x < w; x += 32) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+      }
+      for (let y = 0; y < h; y += 32) {
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+      }
+      ctx.stroke();
+    }
     const path = geoPath(projection, ctx);
     const vals = Object.values(spec.values ?? {}),
       min = Math.min(...vals),
       max = Math.max(...vals);
     const known = new Set(land.features.map((f) => String(f.id)));
-    for (const f of land.features) {
+    for (const f of local ? [] : land.features) {
       ctx.beginPath();
       path(f);
       const value = spec.values?.[String(f.id)];
@@ -100,6 +118,7 @@ export function mount(
         max +
         (missing.length ? " · Unknown: " + missing.join(", ") : "")
       : "";
+    if (local) legend.textContent = "Local overview · schematic";
     for (const rings of spec.polygons ?? []) {
       ctx.beginPath();
       for (const ring of rings) {
@@ -180,6 +199,11 @@ export function mount(
   observer.observe(host);
   draw();
   return {
+    select(id: string | null) {
+      if (id !== null && !spec.markers.some((m) => m.id === id))
+        throw Error("Unknown marker");
+      select(id ?? "", false);
+    },
     play() {
       if (
         frame ||
@@ -228,7 +252,7 @@ export function fitMarkers(coords: [number, number][], w: number, h: number) {
   const x = bounds(0),
     y = bounds(1);
   const scale = Math.min(
-    4000,
+    x.range === 0 && y.range === 0 ? 4000 : 5000000,
     ((w - 72) * 180) / Math.PI / x.range,
     ((h - 72) * 180) / Math.PI / y.range,
   );

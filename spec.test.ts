@@ -64,3 +64,19 @@ test("all markers stay on screen at capped zoom", () => {
     }
   }
 });
+test("separates nearby Lisbon stops without moving their coordinates", () => {
+  const stops: [number, number][] = [
+    [-9.1367, 38.7075],
+    [-9.1335, 38.7139],
+    [-9.1456, 38.7061],
+  ];
+  for (const width of [320, 390, 768, 1280, 1440]) {
+    const projection = fitMarkers(stops, width, 280);
+    const points = stops.map((p) => projection(p)!);
+    for (const [i, [x, y]] of points.entries()) {
+      expect(x >= 35 && x <= width - 35 && y >= 35 && y <= 245).toBe(true);
+      for (const [x2, y2] of points.slice(i + 1))
+        expect(Math.hypot(x - x2, y - y2)).toBeGreaterThan(32);
+    }
+  }
+});

@@ -33,7 +33,7 @@ map.play()
 </script>
 ```
 
-Use map.update(spec), map.pause() and map.destroy(). Pass a third argument to mount to handle point selection by ID. parseData(text) reads MapSpec v1, CSV (lon,lat,label) or GeoJSON FeatureCollection (Point, LineString, Polygon and MultiPolygon). Country values use three-digit numeric codes as keys. Styles include light, night and heat. The route function accepts a caller-supplied path provider. Great-circle distances are estimates. The viewer is for overview maps, not turn-by-turn navigation.
+Use map.update(spec), map.select(id), map.pause() and map.destroy(). Pass a third argument to mount to handle point selection by ID. parseData(text) reads MapSpec v1, CSV (lon,lat,label) or GeoJSON FeatureCollection (Point, LineString, Polygon and MultiPolygon). Country values use three-digit numeric codes as keys. Styles include light, night and heat. The route function accepts a caller-supplied path provider. Close stops use a schematic grid because the world atlas does not provide street-level precision. Great-circle distances are estimates. The viewer is for overview maps, not turn-by-turn navigation.
 
 ## HTTP and MCP
 
