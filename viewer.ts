@@ -1,5 +1,6 @@
 import {
   mount,
+  catalog,
   parseData,
   compose,
   decode,
@@ -122,35 +123,39 @@ get("reset").onclick = () => {
   ++epoch;
   show(demo);
 };
+const bundled = document.getElementById("offline-cities");
+const localSearch = bundled ? catalog(JSON.parse(bundled.textContent!)) : undefined;
+let queryId = 0;
 get("find").onsubmit = async (e) => {
   e.preventDefault();
+  const request = ++queryId;
   const q = get<HTMLInputElement>("q").value;
   const results = get("results");
   results.replaceChildren();
   try {
     const rows =
-      location.protocol === "file:"
+      localSearch ? localSearch(q) : location.protocol === "file:"
         ? search(q)
         : await fetch("/v2/places?q=" + encodeURIComponent(q), {
             cache: "no-store",
           }).then((r) => r.json());
+    if (request !== queryId) return;
     if (!rows.length) results.textContent = "No matching place";
     for (const place of rows) {
       const b = document.createElement("button");
       b.textContent = place.label + " " + (place.country ?? "");
       b.onclick = () => {
         show({
-          version: 1,
+          ...current,
           markers: [...current.markers.filter((m) => m.id !== place.id), place],
-          style: current.style,
-          flight: true,
+          flight: current.flight ?? false,
         });
         results.replaceChildren();
       };
       results.append(b);
     }
   } catch {
-    results.textContent = "Search unavailable";
+    if (request === queryId) results.textContent = "Search unavailable";
   }
 };
 addEventListener("hashchange", load);

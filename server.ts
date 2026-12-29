@@ -128,6 +128,14 @@ if (import.meta.main) {
   );
   if (process.argv[2] === "export") {
     await Bun.write("dist/index.html", page);
+    const cities = await Bun.file(import.meta.dir + "/data/cities.json").text();
+    const offline = page.replace('<script type="module">', () =>
+      '<script id="offline-cities" type="application/json">' +
+      cities.replaceAll("<", "\\u003c") + '</script><script type="module">'
+    ).replace("The offline demo searches Lisbon, Porto and Madrid. The server searches GeoNames.",
+      "Search uses the bundled GeoNames city index offline.");
+    if (!offline.includes('id="offline-cities"')) throw Error("Missing offline index");
+    await Bun.write("dist/offline.html", offline);
     await Bun.write("dist/newmap.mjs", sdk);
   } else {
     const port = Number(process.env.NEWMAP_PORT ?? 48591);

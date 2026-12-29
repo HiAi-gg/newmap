@@ -14,7 +14,7 @@ bun run build
 bun start
 ```
 
-Open [the viewer](http://127.0.0.1:48591/) or open dist/index.html directly. The standalone HTML searches three example cities. The local server searches 237,395 GeoNames settlements, with prefix matching, an optional country filter and a limited alias list. City coverage and search languages are incomplete. No live geocoder is required.
+Open [the viewer](http://127.0.0.1:48591/) or open dist/index.html directly. The small index.html searches three example cities when opened as a file. Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v0.1.0-alpha.3/offline.html) for the full offline index. Both offline.html and the local server search 237,395 GeoNames settlements, with prefix matching, an optional country filter and a limited alias list. City coverage and search languages are incomplete. No live geocoder is required.
 
 ## Embed via JavaScript
 
