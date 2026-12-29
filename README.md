@@ -70,3 +70,14 @@ Run `bun test` and `bun run build` inside the staged checkout with dependencies
 already installed. Switch the deployment to that release and restart its server.
 Keep the previous release for rollback. Existing author documents remain separate.
 The self-contained HTML includes its background at build time.
+
+## Optional streets
+
+Use `mountWithStreets(host, spec, onSelect)` for a world overview. Call
+`await map.streets(provider)` only when the user chooses the street view.
+The provider receives the current document, so use a trusted implementation.
+Its `open(node, data, selectedId, onSelect, signal)` should resolve after the
+first render with `{select, destroy}`, cancel work on abort and reject on
+failure. Set `provider.attribution` to the required credit. A failed or slow
+provider falls back to the overview after eight seconds. `map.world()`
+returns immediately and preserves the selected stop. No tile server is enabled by default.

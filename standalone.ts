@@ -261,3 +261,94 @@ export function fitMarkers(coords: [number, number][], w: number, h: number) {
     .center([x.center, y.center])
     .translate([w / 2, h / 2]);
 }
+
+export type StreetProvider = {
+  attribution: string;
+  open(
+    node: HTMLElement, data: MapSpec, selected: string | null,
+    select: (id: string) => void, signal: AbortSignal,
+  ): Promise<{ select(id: string | null): void; destroy(): void }>;
+};
+
+// Only host code may enable a street provider. Documents cannot specify endpoints.
+export function mountWithStreets(host: HTMLElement, initial: MapSpec, onSelect?: (id: string) => void) {
+  let data = validate(initial), selected: string | null = null;
+  const overview = document.createElement("div");
+  const street = document.createElement("div");
+  const credit = document.createElement("small");
+  host.replaceChildren(overview, street, credit);
+  let request: AbortController | undefined;
+  let active: Awaited<ReturnType<StreetProvider["open"]>> | undefined;
+  let disposed = false;
+  const map = mount(overview, data, id => change(id, true));
+  function change(id: string | null, notify = false) {
+    if (disposed || selected === id || (id !== null && !data.markers.some(m => m.id === id))) return;
+    selected = id;
+    map.select(id);
+    active?.select(id);
+    if (notify && id !== null) onSelect?.(id);
+  }
+  function world() {
+    request?.abort();
+    request = undefined;
+    const previous = active;
+    active = undefined;
+    overview.hidden = false;
+    street.replaceChildren();
+    credit.textContent = "";
+    previous?.destroy();
+  }
+  return {
+    select: (id: string | null) => change(id),
+    world,
+    async streets(provider: StreetProvider, timeoutMs = 8000) {
+      if (disposed || !provider.attribution.trim()) return false;
+      world();
+      const controller = request = new AbortController();
+      const node = document.createElement("div");
+      street.append(node);
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const stopped = new Promise<false>(resolve => controller.signal.addEventListener("abort", () => resolve(false), {once:true}));
+        const ready = provider.open(node, structuredClone(data), selected, id => {
+          if (!controller.signal.aborted) change(id, true);
+        }, controller.signal).then(instance => {
+          if (controller.signal.aborted) {
+            instance.destroy();
+            return false;
+          }
+          active = instance;
+          credit.textContent = provider.attribution;
+          active.select(selected);
+          overview.hidden = true;
+          return true;
+        });
+        const ok = await Promise.race([ready, stopped]);
+        if (!ok && controller === request) world();
+        return ok;
+      } catch {
+        if (controller === request) world();
+        return false;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    update(next: MapSpec) {
+      if (disposed) return;
+      const clean = validate(next);
+      world();
+      data = clean;
+      selected = null;
+      map.update(data);
+    },
+    destroy() {
+      if (disposed) return;
+      disposed = true;
+      world();
+      map.destroy();
+      overview.remove();
+      street.remove();
+      credit.remove();
+    },
+  };
+}
