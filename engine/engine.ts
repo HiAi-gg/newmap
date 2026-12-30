@@ -288,21 +288,28 @@ export function createMapEngine(
     const sameProjection = lastProjectionKey === state.projection;
     projection = buildProjection(state.projection, width, height, state.tier);
     lastProjectionKey = state.projection;
-    if (pendingLookAt) {
-      const [lon, lat] = pendingLookAt;
+    projection.angle(projectionAngle(state.flipped));
+    const target = pendingLookAt;
+    pendingLookAt = null;
+    if (target) {
+      const [lon, lat] = target;
       projection.rotate(state.projection === 'orthographic' ? [-lon, -lat, 0] : [-lon, 0, 0]);
-      pendingLookAt = null;
-    } else if (state.projection === 'orthographic' && hadValidSize && preserveGlobeRotation && sameProjection) {
+      if (state.projection !== 'orthographic') {
+        // Bring the place to the middle, but never pull the edge of the map into view for it.
+        const at = projection([lon, lat]), [x, y] = projection.translate();
+        const [[, top], [, bottom]] = d3.geoPath(projection).bounds({ type: 'Sphere' });
+        if (at && bottom - top > height) projection.translate([x + width / 2 - at[0], y + Math.max(height - bottom, Math.min(-top, height / 2 - at[1]))]);
+      }
+    } else if (hadValidSize && preserveGlobeRotation && sameProjection) {
       projection.rotate(prevRotate);
     }
-    if (hadValidSize && preserveView && sameProjection) {
+    if (!target && hadValidSize && preserveView && sameProjection) {
       const focal = pendingFocal ?? [width / 2, height / 2];
       projection.translate(translateTowardCursor(prevTranslate, focal, prevScale, projection.scale()));
     }
     pendingFocal = null;
     for (const g of layers) g.attr('transform', null);
     drawnAt = projection.translate();
-    projection.angle(projectionAngle(state.flipped));
     path = d3.geoPath(projection);
     const theme = resolveMapTheme(state.theme, state.chrome ?? 'dark');
     const ink = themeInk(state.chrome ?? 'dark');
@@ -633,10 +640,7 @@ export function createMapEngine(
     },
     lookAt(lon: number, lat: number) {
       pendingLookAt = [lon, lat];
-      const target: [number, number, number] =
-        state.projection === 'orthographic' ? [-lon, -lat, 0] : [-lon, 0, 0];
-      projection.rotate(target);
-      redrawPaths();
+      render();
     },
     inspect(key: InspectKey) {
       const data = UN_TRUE_AREAS[key];
@@ -700,13 +704,7 @@ export function createMapEngine(
       const raw = own?.properties?.name ?? name;
       selectedId = own ? String(own.id ?? raw) : undefined;
       pendingLookAt = label.at;
-      const [lng, lat] = label.at;
       render();
-      if (state.projection !== 'orthographic') {
-        const at = projection([lng, lat]), [x, y] = projection.translate();
-        if (at) projection.translate([x + width / 2 - at[0], y + height / 2 - at[1]]);
-        namedAt = 0; redrawPaths();
-      }
       hooks.onInspect(name, hooks.countrySubtitle?.(label.id, raw) ?? 'Map feature', undefined, label.at);
       return true;
     },
