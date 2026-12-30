@@ -13,6 +13,7 @@
       "types": "./dist/map.d.ts",
       "import": "./dist/map.mjs"
     },
+    "./data/*": "./dist/data/*",
     "./engine": {
       "types": "./dist/engine.d.ts",
       "import": "./dist/engine.mjs"
