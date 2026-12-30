@@ -2,7 +2,7 @@
 
 New here? The [interactive guide](https://newmap.online/learn.html) shows each feature beside a live map. Complete projects are in [examples](../examples).
 
-Install `newmap-sdk.tgz` from [the latest release](https://github.com/HiAi-gg/newmap/releases/latest) with `bun add ./newmap-sdk.tgz`, or copy `newmap.mjs` next to your page. Import from `@hiai-gg/newmap`, `@hiai-gg/newmap/map`, `@hiai-gg/newmap/core`, `@hiai-gg/newmap/engine` or `@hiai-gg/newmap/personal`.
+Install `@hiai-gg/newmap` with npm or Bun, or copy `newmap.mjs` next to your page. Import from `@hiai-gg/newmap`, `@hiai-gg/newmap/map`, `@hiai-gg/newmap/core`, `@hiai-gg/newmap/engine` or `@hiai-gg/newmap/personal`.
 
 ## createMap
 

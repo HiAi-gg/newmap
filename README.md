@@ -38,10 +38,10 @@ For a real site, copy [newmap.mjs](https://github.com/HiAi-gg/newmap/releases/la
 
 Coordinates are `[longitude, latitude]`. Studio writes this code for the map you have open, along with React, Svelte, REST and MCP versions: choose Integrate.
 
-With a bundler, install the package from the release:
+With a bundler, install the package:
 
 ```sh
-npm install https://github.com/HiAi-gg/newmap/releases/latest/download/newmap-sdk.tgz
+npm install @hiai-gg/newmap
 ```
 
 Complete projects to copy: [HTML](examples/html), [React](examples/react) and [Svelte](examples/svelte).
