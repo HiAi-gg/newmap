@@ -18,6 +18,8 @@ export interface Scene {
   /** [name, longitude, latitude, population, capital] for orientation labels. */
   context?: [string, number, number, number, number][];
   traveler?: { point: Point; done: Point[] };
+  /** Screen areas under host controls: [left, top, right, bottom]. Names stay out of them. */
+  reserved?: [number, number, number, number][];
 }
 export const HEAT = ['#2c7fb8', '#41b6c4', '#c7e9b4', '#fed976', '#fd8d3c', '#e31a1c'];
 export const RAMP = { light: ['#dcefee', '#a9d8d3', '#67b5b4', '#2f8794', '#0d5668'], dark: ['#21485a', '#27687a', '#2f8f95', '#57bcae', '#a8ead0'] };
@@ -156,7 +158,7 @@ export function atlasOverview(scene: () => Scene): OverviewRenderer {
     const hot = spec.style === 'heat' && placed.length > 0;
     if (hot) heatmap(ctx, placed, width, height);
 
-    const boxes: Box[] = [];
+    const boxes: Box[] = [...s.reserved ?? []];
     const free = (b: Box) => boxes.every(o => b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3]);
     const clustering = spec.cluster !== false && placed.length > 60;
     const pinned = clustering ? placed.filter(q => q.id === s.selected || order.has(q.id)) : placed;

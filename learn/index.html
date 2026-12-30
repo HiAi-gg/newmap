@@ -1,0 +1,102 @@
+<!doctype html><html lang="en" data-api=""><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>Learn NewMap · Your first interactive map in five minutes</title>
+<meta name="description" content="Add an interactive map to a web page with one file. Edit working examples of places, routes, countries, globes and streets, then copy the code for HTML, React or Svelte.">
+<!--HEAD-->
+<style>/*CSS*/</style>
+<a class="skip" href="#start">Skip to the lessons</a>
+<header class="bar"><a class="home" href="./">NewMap</a><nav aria-label="NewMap"><a href="./">Studio</a><!--MENU--><a href="https://github.com/HiAi-gg/newmap">GitHub</a></nav></header>
+<div class="stage"><div id="map" aria-label="Live example"></div><p id="live" role="status"></p></div>
+<main id="start">
+<section class="intro"><h1>Your first map in five minutes</h1>
+<p>NewMap turns a short list of places into an interactive map. It is one file with no account, API key or tracking. The map beside this text is live: change any example and it changes too.</p></section>
+
+<section id="page" data-doc="trip"><h2>Put a map on a page</h2>
+<p>Save this as <code>map.html</code> and open it in a browser. There is nothing to install.</p>
+<div class="code"><pre id="first"></pre></div>
+<p class="note">The import address is handy while you try things. For a real site, put <a href="https://github.com/HiAi-gg/newmap/releases/latest/download/newmap.mjs">newmap.mjs</a> next to your page and import <code>./newmap.mjs</code>. Then your readers contact only your server.</p></section>
+
+<section id="places" data-doc="places"><h2>Add places</h2>
+<p>Each place needs an <code>id</code>, a <code>label</code> and <code>coordinates</code> with <strong>longitude first</strong>. Icons, colors, notes, dates and links are optional. Click a pin to read its card.</p>
+<textarea spellcheck="false" aria-label="Places example, editable"></textarea></section>
+
+<section id="routes" data-doc="trip"><h2>Draw a journey</h2>
+<p>A route lists place ids in order. Use <code>flight</code> for great-circle arcs or <code>line</code> for straight legs. The traveler moves when you call <code>map.play()</code>.</p>
+<textarea spellcheck="false" aria-label="Journey example, editable"></textarea>
+<p class="do"><button data-do="play">Play the journey</button></p></section>
+
+<section id="countries" data-doc="values"><h2>Color countries by value</h2>
+<p>Use <code>values</code> with three-digit ISO country numbers. Darker means higher, and the legend appears by itself.</p>
+<textarea spellcheck="false" aria-label="Country values example, editable"></textarea></section>
+
+<section id="globe" data-doc="globe"><h2>Start on a night globe</h2>
+<p><code>view</code> sets what a reader sees first. <code>projection</code> is <code>flat</code> or <code>globe</code>, and <code>style</code> is <code>light</code>, <code>night</code> or <code>heat</code>.</p>
+<textarea spellcheck="false" aria-label="Globe example, editable"></textarea></section>
+
+<section id="streets" data-doc="walk"><h2>Show real streets</h2>
+<p>Streets are off until you ask for them, because map tiles come from another service. Give <code>createMap</code> a street provider and it handles the switch, the credit and the return to the overview if the service fails.</p>
+<pre>import { createMap, maplibreFrom, openFreeMap, osrm } from './newmap.mjs'
+
+const map = createMap(host, {
+  document,
+  streets: openFreeMap(maplibreFrom('./vendor')),
+})
+const road = await osrm().route(points, 'walk')
+// Save road.path, road.km, road.minutes and road.attribution in the route.
+await map.streets()</pre>
+<p class="do"><button data-do="streets">Show Lisbon streets</button><button data-do="world">Back to the overview</button></p>
+<p class="note">Get <code>vendor/</code> from <a href="https://github.com/HiAi-gg/newmap/releases/latest">newmap-selfhost.tgz</a>. Public street and routing servers allow light use. Point NewMap at your own for busy sites.</p></section>
+
+<section id="react" data-doc="trip"><h2>Use it in React, Svelte or an iframe</h2>
+<p>Install the SDK from the latest release:</p>
+<pre>npm install https://github.com/HiAi-gg/newmap/releases/latest/download/newmap-sdk.tgz</pre>
+<p>These snippets hold the last example you edited.</p>
+<div class="tabs" role="tablist" aria-label="Framework"></div>
+<div class="code" id="framework"></div></section>
+
+<section id="events" data-doc="places"><h2>Respond to clicks and update the map</h2>
+<pre>const map = createMap(host, {
+  document,
+  onSelect: id => showDetails(id),
+})
+map.update(nextDocument)   // redraw with new data
+map.select('lis')          // open a card
+map.fit()                  // show everything
+map.setProjection('globe')
+map.destroy()              // when your component unmounts</pre>
+<p class="do"><button data-do="select">Select Lisbon</button><button data-do="fit">Show everything</button><button data-do="turn">Globe</button></p></section>
+
+<section id="agents" data-doc="places"><h2>Let an AI agent make the map</h2>
+<p>NewMap is also an MCP server. The agent searches for cities, composes a map and answers with a link that you can open and edit in Studio. Nothing is stored.</p>
+<pre id="mcp"></pre>
+<p>Then ask for “a map of a week in Portugal by train”. Clients that need a file accept this:</p>
+<pre id="mcpfile"></pre></section>
+
+<section id="rest" data-doc="places"><h2>Search cities and build links over HTTP</h2>
+<p>The same two operations work without MCP. Try the search:</p>
+<form class="do" id="try"><input name="q" value="Springfield" aria-label="City" maxlength="80"><button>Search</button></form>
+<pre id="found" aria-live="polite">GET /v2/places?q=Springfield</pre>
+<p>Send a map document to <code>POST /v2/compose</code> and the answer has a <code>url</code> and an <code>iframe</code>. See the <a href="https://github.com/HiAi-gg/newmap/blob/main/docs/api.md">API guide</a>.</p></section>
+
+<section id="host" data-doc="globe"><h2>Run your own copy</h2>
+<p>Unpack <code>newmap-selfhost.tgz</code> on any static host for Studio, this page and the SDK. For city search, REST and MCP, run the server:</p>
+<pre>git clone https://github.com/HiAi-gg/newmap && cd newmap
+bun install --frozen-lockfile
+bun start</pre>
+<p>No internet at all? <a href="https://github.com/HiAi-gg/newmap/releases/latest/download/offline.html">offline.html</a> is Studio with 237,395 searchable settlements in one file.</p></section>
+
+<section id="fields" data-doc="trip"><h2>Everything a map document can hold</h2>
+<div class="scroll"><table><thead><tr><th>Field</th><th>What it does</th></tr></thead><tbody>
+<tr><td><code>version</code></td><td>Always <code>1</code>. Documents from NewMap 1.0 still open.</td></tr>
+<tr><td><code>title</code>, <code>description</code></td><td>Caption for shared and embedded maps</td></tr>
+<tr><td><code>markers</code></td><td>Up to 1,000 places: <code>id</code>, <code>label</code>, <code>coordinates</code>, and optional <code>description</code>, <code>date</code>, <code>url</code>, <code>icon</code>, <code>color</code>, <code>layer</code></td></tr>
+<tr><td><code>routes</code></td><td><code>id</code>, <code>mode</code> (<code>flight</code>, <code>line</code>, <code>walk</code>, <code>bike</code>, <code>drive</code>), <code>stops</code>, and an optional saved road <code>path</code></td></tr>
+<tr><td><code>layers</code></td><td>Named groups that readers can hide</td></tr>
+<tr><td><code>values</code></td><td>Numbers by country</td></tr>
+<tr><td><code>lines</code>, <code>polygons</code></td><td>Your own shapes, also imported from GeoJSON</td></tr>
+<tr><td><code>view</code></td><td><code>projection</code>, <code>center</code> and <code>zoom</code> on opening</td></tr>
+<tr><td><code>style</code>, <code>accent</code></td><td><code>light</code>, <code>night</code> or <code>heat</code>, and the main color as <code>#0b5c74</code></td></tr>
+<tr><td><code>labels</code>, <code>cluster</code></td><td>Set to <code>false</code> to hide names or keep every pin separate</td></tr>
+</tbody></table></div>
+<p>Prefer to draw? <a href="./">Open Studio</a>, make the map and choose Integrate to copy its code.</p></section>
+</main>
+<script type="module">/*APP*/</script></html>

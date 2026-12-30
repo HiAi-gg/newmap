@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My first NewMap</title>
+<style>body{margin:0;font-family:system-ui}#map{height:80vh}button{margin:12px;padding:10px 16px}</style>
+<div id="map"></div>
+<button>Play the journey</button>
+<script type="module">
+// Put newmap.mjs from the latest release next to this file.
+import { createMap } from './newmap.mjs'
+
+const map = createMap(document.querySelector('#map'), {
+  document: {
+    version: 1,
+    markers: [
+      { id: 'lis', label: 'Lisbon', coordinates: [-9.14, 38.72] },
+      { id: 'opo', label: 'Porto', coordinates: [-8.61, 41.15] },
+      { id: 'mad', label: 'Madrid', coordinates: [-3.7, 40.42] },
+    ],
+    routes: [{ id: 'trip', mode: 'flight', stops: ['lis', 'opo', 'mad'] }],
+  },
+})
+document.querySelector('button').onclick = () => map.play()
+</script>
+</html>

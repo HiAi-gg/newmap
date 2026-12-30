@@ -49,7 +49,7 @@ const CSS = `.nm-map{position:relative;overflow:hidden;width:100%;height:100%;mi
 .nm-tip{position:absolute;z-index:6;padding:4px 9px;border-radius:7px;background:var(--nm-ink);color:var(--nm-paper);font-size:12px;pointer-events:none;white-space:nowrap;transform:translate(-50%,-150%)}
 .nm-card{position:absolute;left:12px;top:12px;z-index:6;width:min(300px,calc(100% - 24px));max-height:calc(100% - 60px);overflow:auto;box-sizing:border-box;padding:14px 16px;border-radius:12px;background:var(--nm-paper);box-shadow:0 2px 6px #0b1c2a33,0 14px 34px #0b1c2a26;overflow-wrap:anywhere}.nm-card h3{margin:0 28px 2px 0;font-size:16px}.nm-card p{margin:6px 0 0;white-space:pre-line}.nm-card time{font-size:12px;opacity:.75}.nm-card a{color:var(--nm-accent);font-weight:600}.nm-card button{all:unset;position:absolute;right:6px;top:6px;width:34px;height:34px;text-align:center;line-height:34px;cursor:pointer;border-radius:8px}
 .nm-note{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:7;display:flex;gap:10px;align-items:center;max-width:calc(100% - 24px);box-sizing:border-box;padding:8px 14px;border-radius:10px;background:var(--nm-ink);color:var(--nm-paper);font-size:13px}.nm-note button{all:unset;cursor:pointer;font-weight:700;text-decoration:underline;white-space:nowrap;padding:4px}
-.nm-list{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0;padding:0}.nm-list:focus-within{z-index:8;width:auto;height:auto;max-height:60%;overflow:auto;clip-path:none;left:12px;top:12px;padding:10px 10px 10px 30px;background:var(--nm-paper);border-radius:10px}.nm-map [hidden]{display:none!important}
+.nm-list{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0;padding:0}.nm-list:focus-within{z-index:8;width:auto;height:auto;max-height:60%;overflow:auto;clip-path:none;left:12px;bottom:12px;padding:10px 10px 10px 30px;background:var(--nm-paper);border-radius:10px}.nm-map [hidden]{display:none!important}
 .nm-streets{transition:opacity .3s}@media(prefers-reduced-motion:reduce){.nm-streets{transition:none}}`;
 
 export const MESSAGES = {
@@ -129,6 +129,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
   const paints = options.palette ?? palette, say = { ...MESSAGES, ...options.messages };
   let atlas: Atlas | undefined, context: Scene['context'];
   let traveler: Scene['traveler'];
+  let covered = (): Scene['reserved'] => undefined;
 
   const root = doc.createElement('div');
   root.className = 'nm-map';
@@ -136,7 +137,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
   host.replaceChildren(root); root.append(style);
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, name: string) => { const n = doc.createElement(tag); n.className = name; root.append(n); return n; };
 
-  const scene = (): Scene => ({ spec, palette: paints(mode()), selected, atlas, context, traveler });
+  const scene = (): Scene => ({ spec, palette: paints(mode()), selected, atlas, context, traveler, reserved: covered() });
   let granted = false, frameStreets = false;
   const controller = createMapController(root, {
     overview: atlasOverview(scene),
@@ -178,6 +179,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
     const b = doc.createElement('button'); b.type = 'button'; b.textContent = text; b.setAttribute('aria-label', label); b.title = label; b.onclick = action; controls.append(b); return b;
   };
   controls.hidden = options.controls === false;
+  covered = () => controls.hidden ? undefined : [[controls.offsetLeft - 4, controls.offsetTop - 4, controls.offsetLeft + controls.offsetWidth, controls.offsetTop + controls.offsetHeight + 4]];
   button('+', say.zoomIn, () => zoomBy(1.6));
   button('−', say.zoomOut, () => zoomBy(1 / 1.6));
   button('⤢', say.fit, () => fit());
@@ -269,7 +271,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
     card.hidden = !m || options.card === false;
     if (!m) return;
     const title = doc.createElement('h3'), close = doc.createElement('button');
-    title.textContent = m.label; close.type = 'button'; close.textContent = '✕'; close.setAttribute('aria-label', 'Close');
+    title.textContent = m.label; close.type = 'button'; close.textContent = '✕'; close.setAttribute('aria-label', say.close);
     close.onclick = () => { choose(null); options.onSelect?.(null); controller.canvas.focus({ preventScroll: true }); };
     card.replaceChildren(title, close);
     if (m.date) { const t = doc.createElement('time'); t.textContent = m.date; card.append(t); }

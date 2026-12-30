@@ -14,7 +14,7 @@ if __name__ == "__main__":
         info.size = len(payload)
         archive.addfile(info, io.BytesIO(payload))
         for path in [Path("LICENSE"), Path("NOTICE"), *sorted(Path("dist").rglob("*"))]:
-            if path.name in {"LICENSE", "NOTICE"} or path.match("dist/data/*.json") or (path.name.endswith((".mjs", ".d.ts")) and ".test." not in path.name and path.name != "storage.d.ts" and "studio" not in path.parts):
+            if path.name in {"LICENSE", "NOTICE"} or path.match("dist/data/*.json") or (path.name.endswith((".mjs", ".d.ts")) and ".test." not in path.name and path.name != "storage.d.ts" and not {"studio", "learn"} & set(path.parts)):
                 archive.add(path, "package/" + str(path))
     # Everything needed to host the viewer and SDK from one folder.
     with tarfile.open("newmap-selfhost.tgz", "w:gz") as archive:

@@ -1,5 +1,16 @@
 # NewMap releases
 
+## 1.4.0
+
+Easier to start with, and easier to learn.
+
+- New page `learn.html`: lessons beside a live map. Edit an example and the map changes, then copy the code for HTML, React or Svelte. It is included in the self-hosted package and linked from Studio.
+- Complete example projects for HTML, React and Svelte in `examples/`. Each release builds them from the published package.
+- A one-file quick start: `https://newmap.online/sdk/1/newmap.mjs` can be imported from any page. Keep your own copy for a real site.
+- Marker names no longer slide under the zoom buttons.
+- The keyboard list of places no longer covers the open card.
+- The card's close button uses the translated text from `messages`.
+
 ## 1.3.0
 
 Engine parts for products that keep their own data and interface. Lark.Tours now runs on them.

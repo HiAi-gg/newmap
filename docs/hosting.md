@@ -2,7 +2,7 @@
 
 ## Static files
 
-Unpack `newmap-selfhost.tgz` from [the latest release](https://github.com/HiAi-gg/newmap/releases/latest) on any static host. `index.html` is Studio, `newmap.mjs` is the SDK, `vendor/` holds MapLibre and three.js, and `data/` holds finer borders. Without the server, Studio searches three example cities. Use `offline.html` for the full city index in one file.
+Unpack `newmap-selfhost.tgz` from [the latest release](https://github.com/HiAi-gg/newmap/releases/latest) on any static host. `index.html` is Studio, `learn.html` is the interactive guide, `newmap.mjs` is the SDK, `vendor/` holds MapLibre and three.js, and `data/` holds finer borders. Without the server, Studio searches three example cities. Use `offline.html` for the full city index in one file.
 
 ## With city search, REST and MCP
 

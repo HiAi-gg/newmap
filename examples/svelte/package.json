@@ -1,0 +1,19 @@
+{
+  "name": "newmap-svelte-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "svelte-check && vite build"
+  },
+  "dependencies": {
+    "@hiai-gg/newmap": "https://github.com/HiAi-gg/newmap/releases/download/v1.4.0/newmap-sdk.tgz"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "svelte": "^5.63.1",
+    "svelte-check": "^4.0.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.6"
+  }
+}

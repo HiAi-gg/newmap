@@ -4,7 +4,7 @@ Make a map, share it as a link, or build it into your product. Free and open sou
 
 [![A walking route through Lisbon in NewMap Studio](docs/images/lisbon-streets.jpg)](https://newmap.online/studio.html)
 
-**[Open Studio](https://newmap.online/studio.html)** · [SDK guide](docs/sdk.md) · [REST and MCP](docs/api.md) · [Self-hosting](docs/hosting.md) · [Releases](https://github.com/HiAi-gg/newmap/releases)
+**[Open Studio](https://newmap.online/studio.html)** · **[Learn in five minutes](https://newmap.online/learn.html)** · [Examples](https://newmap.online/maps) · [SDK guide](docs/sdk.md) · [REST and MCP](docs/api.md) · [Self-hosting](docs/hosting.md) · [Releases](https://github.com/HiAi-gg/newmap/releases)
 
 ## What it does
 
@@ -15,12 +15,12 @@ Make a map, share it as a link, or build it into your product. Free and open sou
 
 ## Your first map in a page
 
-Download [newmap.mjs](https://github.com/HiAi-gg/newmap/releases/latest/download/newmap.mjs), save this next to it and serve the folder with any local web server.
+Save this as `map.html` and open it. There is nothing to install.
 
 ```html
 <div id="map" style="height:480px"></div>
 <script type="module">
-import { createMap } from './newmap.mjs'
+import { createMap } from 'https://newmap.online/sdk/1/newmap.mjs'
 const map = createMap(document.querySelector('#map'), { document: {
   version: 1,
   markers: [
@@ -34,7 +34,17 @@ map.play()
 </script>
 ```
 
+For a real site, copy [newmap.mjs](https://github.com/HiAi-gg/newmap/releases/latest/download/newmap.mjs) next to your page and import `./newmap.mjs`. Then your readers contact only your server.
+
 Coordinates are `[longitude, latitude]`. Studio writes this code for the map you have open, along with React, Svelte, REST and MCP versions: choose Integrate.
+
+With a bundler, install the package from the release:
+
+```sh
+npm install https://github.com/HiAi-gg/newmap/releases/latest/download/newmap-sdk.tgz
+```
+
+Complete projects to copy: [HTML](examples/html), [React](examples/react) and [Svelte](examples/svelte).
 
 No code needed? Choose Share in Studio and paste the iframe.
 
@@ -77,6 +87,7 @@ Studio, the SDK and embedded maps contain no analytics. Studio asks before it co
 bun run check
 bun test
 bun run build
+python3 sdk.py && bash examples/check.sh /tmp/newmap-examples
 python3 -B -m unittest test_atlas
 ```
 

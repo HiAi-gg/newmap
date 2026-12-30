@@ -170,6 +170,9 @@ if (import.meta.main) {
   const page = (await Bun.file(import.meta.dir + "/studio/index.html").text())
     .replace("/*CSS*/", await Bun.file(import.meta.dir + "/studio/studio.css").text())
     .replace("/*APP*/", () => ui.replaceAll(/<\/script/gi, "<\\/script"));
+  const learn = (await Bun.file(import.meta.dir + "/learn/index.html").text())
+    .replace("/*CSS*/", await Bun.file(import.meta.dir + "/learn/learn.css").text())
+    .replace("/*APP*/", "/*" + licenses.replaceAll("*/", "* /").replaceAll("<", "&lt;") + "*/\n" + (await bundle("learn/app")).replaceAll(/<\/script/gi, "<\\/script").replaceAll("$", "$$$$"));
   const embedScript = (await bundle("embed")).replaceAll(/<\/script/gi,"<\\/script");
   const embedded = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>NewMap</title>
 <style>body{margin:0;font:14px system-ui}main{height:100dvh;overflow:hidden}output,footer{position:absolute;background:#fff;color:#123;padding:4px}output{top:0}footer{bottom:0;right:0;font-size:11px}</style>
@@ -177,6 +180,7 @@ if (import.meta.main) {
   if (process.argv[2] === "export") {
     await Bun.write("dist/embed.html",embedded);
     await Bun.write("dist/index.html", page);
+    await Bun.write("dist/learn.html", learn);
     const [cities, admin1, aliases] = await Promise.all(["cities", "admin1", "aliases"].map((n) => Bun.file(import.meta.dir + "/data/" + n + ".json").text()));
     const offline = page.replace('<script type="module">', () =>
       '<script id="offline-cities" type="application/json">' +
@@ -210,6 +214,8 @@ if (import.meta.main) {
         if (req.method === "GET" && name === "unified.html") return new Response(Bun.file(import.meta.dir + "/examples/unified.html"));
         if (new URL(req.url).pathname === "/embed" && req.method==="GET")
           return new Response(embedded,{headers:{"Content-Type":"text/html;charset=utf-8","Cache-Control":"no-store"}});
+        if (name === "learn.html" && req.method === "GET")
+          return new Response(learn, { headers: { "Content-Type": "text/html;charset=utf-8" } });
         if (new URL(req.url).pathname === "/")
           return new Response(page, {
             headers: { "Content-Type": "text/html;charset=utf-8" },
