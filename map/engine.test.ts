@@ -1,7 +1,7 @@
 import { captionSides } from './labels';
 import { expect, test } from 'bun:test';
 import { geoDistance } from 'd3-geo';
-import { passportProjection } from '../engine/personal';
+import { passportProjection, unprojectPassport } from '../engine/personal';
 import type { Point } from '../layers';
 import { compose, decode, draft, packLink, unpackLink, validate, type MapSpec } from '../spec';
 import { coarseAtlas, pieceAt, readAtlas } from './atlas';
@@ -9,7 +9,8 @@ import { clusterPins, screenClusters } from './cluster';
 import { fitView } from './create';
 import { atlasOverview, routePath, routesOf, visibleMarkers } from './overview';
 import { contrast, DARK, inkOn, LIGHT } from './palette';
-import { flightArc, FOSSGIS, osrm, track } from './routing';
+import { flightArc, FOSSGIS, NO_ROAD, osrm, track } from './routing';
+import { shareLink } from './share';
 import { createSearch, photon, placeContext } from './search';
 import { createStore } from './store';
 import { unwrap } from './streets';
@@ -165,4 +166,60 @@ test('a plain marker shows its name', () => {
   const spec = validate({ version: 1, markers: [{ id: 'a', label: 'Plain place', coordinates: [-9, 39] }] });
   atlasOverview(() => ({ spec, palette: LIGHT, selected: '' })).draw(ctx, { width: 600, height: 400, mode: 'map', moving: false, view: { rotLng: -9, rotLat: 39, scale: 9, centerFlat: true } });
   expect(texts).toContain('Plain place');
+});
+
+test('long road routes are accepted, thinned and still fit in a link', async () => {
+  // A real Lisbon-Porto-Madrid cycling route has about 26,000 points.
+  const winding: [number, number][] = Array.from({ length: 26000 }, (_, i) => [-9.14 + i * 2.1e-4 + Math.sin(i / 9) * .004, 38.7 + Math.sin(i / 700) * .9 + Math.cos(i / 13) * .003]);
+  const provider = (distance: number, duration: number) => osrm({ intervalMs: 0, fetch: (async () => Response.json({ routes: [{ distance, duration, geometry: { coordinates: winding } }] })) as unknown as typeof fetch });
+  const road = await provider(868000, 200000).route([winding[0], winding.at(-1)!], 'bike');
+  expect(road.km).toBe(868);
+  expect(road.path.length).toBeLessThanOrEqual(4000);
+  expect(road.path.length).toBeGreaterThan(500);
+  expect(road.path[0]).toEqual(winding[0].map(n => Number(n.toFixed(5))) as [number, number]);
+  // A ferry lifts a walk to 12 km/h. A short walk at that speed is still a car route.
+  expect((await provider(470000, 470 / 11.8 * 3600).route([[12.5, 41.9], [9.5, 40.9]], 'walk')).km).toBe(470);
+  await expect(provider(5000, 5 / 11.8 * 3600).route([[12.5, 41.9], [12.55, 41.9]], 'walk')).rejects.toThrow('another travel mode');
+  const none = osrm({ intervalMs: 0, fetch: (async () => Response.json({ code: 'NoRoute' }, { status: 400 })) as unknown as typeof fetch });
+  await expect(none.route([[0, 0], [1, 1]], 'drive')).rejects.toThrow(NO_ROAD);
+  const doc = { version: 1 as const, markers: [{ id: 'a', label: 'A', coordinates: winding[0] }, { id: 'b', label: 'B', coordinates: winding.at(-1)! }], routes: [{ id: 'r', mode: 'bike' as const, stops: ['a', 'b'], path: road.path, km: road.km }] };
+  const link = await shareLink(doc, 'https://newmap.online/studio.html');
+  expect(link.simplified).toBe(true);
+  const back = await unpackLink(new URL(link.url!).hash);
+  expect(back.routes![0]).toMatchObject({ km: 868, stops: ['a', 'b'] });
+  expect(back.routes![0].path!.length).toBeGreaterThan(50);
+});
+
+test('Mercator is a supported flat map next to Equal Earth', () => {
+  const base = { rotLng: 0, rotLat: 0, scale: 1, centerFlat: true }, area = (flat: 'equalEarth' | 'mercator', lat: number) => {
+    const p = passportProjection('equalEarth', 1200, 800, { ...base, flat }), [w, h] = [p([1, lat])![0] - p([0, lat])![0], p([0, lat])![1] - p([0, lat + 1])![1]];
+    return w * h / Math.cos((lat + .5) * Math.PI / 180);
+  };
+  expect(area('equalEarth', 60) / area('equalEarth', 0)).toBeCloseTo(1, 1);
+  expect(area('mercator', 60) / area('mercator', 0)).toBeGreaterThan(3.8);
+  // Both share the equator width and invert to the same place.
+  for (const flat of ['equalEarth', 'mercator'] as const) {
+    const v = { ...base, rotLng: -8, rotLat: 39, scale: 6, flat }, at = passportProjection('equalEarth', 1200, 800, v)([-8.6, 41.1])!;
+    const back = unprojectPassport(at[0], at[1], v, 1200, 800, 'equalEarth')!;
+    expect([back.lng, back.lat].map(n => Math.round(n * 1e4) / 1e4)).toEqual([-8.6, 41.1]);
+    const to = anchoredZoom(v, 9, { x: 700, y: 300, width: 1200, height: 800 }, { x: 700, y: 300, width: 1200, height: 800 }, 'map');
+    const before = unprojectPassport(700, 300, v, 1200, 800, 'equalEarth')!, after = unprojectPassport(700, 300, to, 1200, 800, 'equalEarth')!;
+    expect(Math.hypot(before.lng - after.lng, before.lat - after.lat)).toBeLessThan(.01);
+  }
+  const doc = { version: 1, markers: [{ id: 'a', label: 'A', coordinates: [0, 0] }] };
+  expect(validate({ ...doc, projection: 'mercator' }).projection).toBe('mercator');
+  expect(validate({ ...doc, projection: 'equalEarth' }).projection).toBeUndefined();
+  expect(() => validate({ ...doc, projection: 'gall' })).toThrow();
+});
+
+test('every UN member and observer has a label and a capital', async () => {
+  const atlas = readAtlas(await Bun.file(import.meta.dir + '/../data/countries-50m.json').json());
+  const names = new Set(atlas.labels.map(l => l.name));
+  const members = 'Afghanistan,Albania,Algeria,Andorra,Angola,Antigua and Barbuda,Argentina,Armenia,Australia,Austria,Azerbaijan,Bahamas,Bahrain,Bangladesh,Barbados,Belarus,Belgium,Belize,Benin,Bhutan,Bolivia,Bosnia and Herzegovina,Botswana,Brazil,Brunei,Bulgaria,Burkina Faso,Burundi,Cabo Verde,Cambodia,Cameroon,Canada,Central African Republic,Chad,Chile,China,Colombia,Comoros,Republic of the Congo,Costa Rica,Côte d\'Ivoire,Croatia,Cuba,Cyprus,Czechia,North Korea,DR Congo,Denmark,Djibouti,Dominica,Dominican Republic,Ecuador,Egypt,El Salvador,Equatorial Guinea,Eritrea,Estonia,Eswatini,Ethiopia,Fiji,Finland,France,Gabon,Gambia,Georgia,Germany,Ghana,Greece,Grenada,Guatemala,Guinea,Guinea-Bissau,Guyana,Haiti,Honduras,Hungary,Iceland,India,Indonesia,Iran,Iraq,Ireland,Israel,Italy,Jamaica,Japan,Jordan,Kazakhstan,Kenya,Kiribati,Kuwait,Kyrgyzstan,Laos,Latvia,Lebanon,Lesotho,Liberia,Libya,Liechtenstein,Lithuania,Luxembourg,Madagascar,Malawi,Malaysia,Maldives,Mali,Malta,Marshall Islands,Mauritania,Mauritius,Mexico,Micronesia,Monaco,Mongolia,Montenegro,Morocco,Mozambique,Myanmar,Namibia,Nauru,Nepal,Netherlands,New Zealand,Nicaragua,Niger,Nigeria,North Macedonia,Norway,Oman,Pakistan,Palau,Panama,Papua New Guinea,Paraguay,Peru,Philippines,Poland,Portugal,Qatar,South Korea,Moldova,Romania,Russia,Rwanda,Saint Kitts and Nevis,Saint Lucia,Saint Vincent and the Grenadines,Samoa,San Marino,São Tomé and Príncipe,Saudi Arabia,Senegal,Serbia,Seychelles,Sierra Leone,Singapore,Slovakia,Slovenia,Solomon Islands,Somalia,South Africa,South Sudan,Spain,Sri Lanka,Sudan,Suriname,Sweden,Switzerland,Syria,Tajikistan,Thailand,Timor-Leste,Togo,Tonga,Trinidad and Tobago,Tunisia,Türkiye,Turkmenistan,Tuvalu,Uganda,Ukraine,United Arab Emirates,United Kingdom,Tanzania,United States,Uruguay,Uzbekistan,Vanuatu,Venezuela,Vietnam,Yemen,Zambia,Zimbabwe,Vatican City,Palestine'.split(',');
+  expect(members.length).toBe(195);
+  expect(members.filter(m => !names.has(m))).toEqual([]);
+  const rows = await Bun.file(import.meta.dir + '/../data/context-cities.json').json() as [string, number, number, number, number][];
+  const seats = rows.filter(r => r[4]);
+  const far = members.filter(m => { const l = atlas.labels.find(x => x.name === m)!; const own = atlas.pieces.filter(p => p.name === m); return !seats.some(s => own.some(p => geoDistance(p.center, [s[1], s[2]]) <= p.radius + .01) || geoDistance(l.at, [s[1], s[2]]) < .02); });
+  expect(far).toEqual([]);
 });

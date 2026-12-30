@@ -19,6 +19,7 @@ import { generateDGGSMesh, generateTissotCircles } from './overlays';
 import atlas from '../data/countries-110m.json';
 import { applyDragRotate, applySpinYaw } from './globe-spin';
 import { projectionAngle, projectionScale } from './projections';
+import { countryLabels, displayName, layoutNames, type CityRow, type MapNames } from './names';
 import { stepTier, translateTowardCursor } from './zoom';
 import {
   labelPhysical,
@@ -49,6 +50,8 @@ export type MapEngineState = {
   showLandmarks: boolean;
   showPhysical: boolean;
   flipped: boolean;
+  /** Country names. Needs setNames. Default true. */
+  showNames?: boolean;
 };
 
 export type MapEngineHooks = {
@@ -113,11 +116,19 @@ export function createMapEngine(
   const gTissot = svg.append('g').attr('class', 'layer-tissot');
   const gRoutes = svg.append('g').attr('class', 'layer-routes');
   const gPlaces = svg.append('g').attr('class', 'layer-places');
+  const gNames = svg.append('g').attr('class', 'layer-names').attr('pointer-events', 'none');
   const gMarkers = svg.append('g').attr('class', 'layer-markers');
+  const layers = [gSphere, gGraticule, gLand, gPhysical, gDGGS, gTissot, gRoutes, gPlaces, gNames, gMarkers];
   const graticule = d3.geoGraticule().step([15, 15]);
   let places: MapPlace[] = [];
   let extraMarkers: MapMarker[] = [];
   let extraRoutes: MapRoute[] = [];
+  let fine: WorldCollection | null = null;
+  let names: MapNames | null = null;
+  let selectedId: string | undefined;
+  let extents = new Map<unknown, { center: [number, number]; radius: number }>();
+  let drawnAt: [number, number] = projection.translate();
+  let namedAt = 0;
   let preserveGlobeRotation = true;
   let preserveView = true;
   let pendingFocal: [number, number] | null = null;
@@ -147,13 +158,62 @@ export function createMapEngine(
     });
   }
 
+  /** 1 shows the whole world, whatever the projection. */
+  const zoomLevel = () => state.projection === 'orthographic'
+    ? 2 * projection.scale() / Math.min(width, height)
+    : (state.projection === 'mercator' ? 2 * Math.PI : 5.4133) * projection.scale() / Math.min(width, height * 2.05);
+  const middle = (): [number, number] => {
+    const at = projection.invert?.([width / 2, height / 2]);
+    return at && at.every(Number.isFinite) ? at as [number, number] : [0, 0];
+  };
+  /** Angular radius of the visible area. */
+  function reach(center: [number, number]) {
+    let far = 0;
+    for (const x of [0, width / 2, width]) for (const y of [0, height / 2, height]) {
+      const at = projection.invert?.([x, y]), back = at && projection(at);
+      if (!at || !back || Math.hypot(back[0] - x, back[1] - y) > 1) return Math.PI;
+      far = Math.max(far, d3.geoDistance(center, at));
+    }
+    return far;
+  }
+  let ruler: CanvasRenderingContext2D | null | undefined;
+  const measure2 = (text: string, strong: boolean) => {
+    ruler ??= svgEl.ownerDocument.createElement('canvas').getContext('2d');
+    if (!ruler) return text.length * 6.4;
+    ruler.font = `${strong ? 600 : 500} 11px system-ui, sans-serif`;
+    return ruler.measureText(text).width;
+  };
+  function drawNames() {
+    gNames.selectAll('*').remove();
+    namedAt = Date.now();
+    if (!names || (state.showNames === false && !state.showCities)) return;
+    const ink = themeInk(state.chrome ?? 'dark'), light = state.chrome === 'light', center = middle();
+    for (const n of layoutNames(names, { width, height, zoom: zoomLevel(), countries: state.showNames !== false, cities: state.showCities, center, reach: reach(center), project: xyFor, measure: measure2 })) {
+      if (n.dot) gNames.append('circle').attr('data-lon', n.lng).attr('data-lat', n.lat).attr('cx', n.x).attr('cy', n.dot && n.label ? n.y - 11 : n.y)
+        .attr('r', n.kind === 'capital' ? 2.4 : 1.8).attr('fill', ink.label);
+      if (n.label) gNames.append('text').attr('data-lon', n.lng).attr('data-lat', n.lat).attr('data-dy', n.dot ? 15 : n.y - (xyFor(n.lng, n.lat)?.[1] ?? n.y) + 4).attr('data-kind', n.kind)
+        .attr('x', n.x).attr('y', n.y + 4).attr('text-anchor', 'middle').attr('font-size', 11).attr('font-family', 'system-ui, sans-serif').attr('font-weight', n.kind === 'city' ? 500 : 650)
+        .attr('fill', ink.label).attr('fill-opacity', n.kind === 'country' ? .82 : 1).attr('stroke', light ? '#ffffff' : '#0b1626').attr('stroke-opacity', .75).attr('stroke-width', 3).attr('stroke-linejoin', 'round').attr('paint-order', 'stroke').text(n.text);
+    }
+  }
+  const land = () => fine && ['50M', '25M', '10M', '5M'].includes(state.tier) && (state.projection !== 'orthographic' || !spinArmed) ? fine : world;
+  /** Skip outlines that are nowhere near the view. The detailed map has a hundred thousand points. */
+  function landPath() {
+    const draw = pathAttr(path);
+    if (land() !== fine || !fine) return draw;
+    const center = middle(), far = reach(center);
+    return (d: unknown) => { const e = extents.get(d); return e && far < Math.PI && d3.geoDistance(center, e.center) > far + e.radius ? '' : draw(d); };
+  }
+
   function redrawPaths() {
     path = d3.geoPath(projection);
+    for (const g of layers) g.attr('transform', null);
+    drawnAt = projection.translate();
     const draw = (sel: d3.Selection<SVGGElement, unknown, null, undefined>) =>
       sel.selectAll('path').attr('d', pathAttr(path));
     draw(gSphere);
     draw(gGraticule);
-    draw(gLand);
+    gLand.selectAll('path').attr('d', landPath());
     draw(gPhysical);
     syncAnchors(gPhysical.selectAll('circle.physical-dot'), 'cx', 'cy', 0, 0);
     syncAnchors(gPhysical.selectAll('text.physical-label'), 'x', 'y', 5, 3);
@@ -164,6 +224,13 @@ export function createMapEngine(
     syncAnchors(gPlaces.selectAll('text.place-label'), 'x', 'y', 5, 3);
     syncAnchors(gMarkers.selectAll('circle.marker-dot'), 'cx', 'cy', 0, 0);
     syncAnchors(gMarkers.selectAll('text.marker-label'), 'x', 'y', 7, 3);
+    if (Date.now() - namedAt > 160) { drawNames(); return; }
+    syncAnchors(gNames.selectAll('circle'), 'cx', 'cy', 0, 0);
+    gNames.selectAll<SVGTextElement, unknown>('text').each(function () {
+      const node = d3.select(this), xy = xyFor(Number(node.attr('data-lon')), Number(node.attr('data-lat')));
+      node.attr('display', xy ? null : 'none');
+      if (xy) node.attr('x', xy[0]).attr('y', xy[1] + Number(node.attr('data-dy')));
+    });
   }
 
   function notifyRotation() {
@@ -233,6 +300,8 @@ export function createMapEngine(
       projection.translate(translateTowardCursor(prevTranslate, focal, prevScale, projection.scale()));
     }
     pendingFocal = null;
+    for (const g of layers) g.attr('transform', null);
+    drawnAt = projection.translate();
     projection.angle(projectionAngle(state.flipped));
     path = d3.geoPath(projection);
     const theme = resolveMapTheme(state.theme, state.chrome ?? 'dark');
@@ -274,22 +343,24 @@ export function createMapEngine(
         .attr('stroke-opacity', 0.55);
     }
 
-    if (world) {
+    const outlines = land();
+    if (outlines) {
       gLand
         .selectAll('path')
-        .data(world.features)
+        .data(outlines.features)
         .enter()
         .append('path')
-        .attr('class', 'country-feature')
-        .attr('d', pathAttr(path))
+        .attr('class', (d) => 'country-feature' + (selectedId !== undefined && String(d.id ?? d.properties?.name) === selectedId ? ' country-selected' : ''))
+        .attr('d', landPath())
         .attr('fill', theme.landFill)
         .attr('stroke', theme.landStroke)
         .attr('stroke-width', 0.7)
         .on('click', (event, d) => {
           gLand.selectAll('path').classed('country-selected', false);
           d3.select(event.currentTarget as SVGPathElement).classed('country-selected', true);
-          const name = d.properties?.name || d.properties?.NAME || 'Unnamed area';
-          const subtitle = hooks.countrySubtitle?.(d.id, name) ?? 'Map feature';
+          const raw = d.properties?.name || d.properties?.NAME || 'Unnamed area', name = displayName(raw);
+          selectedId = String(d.id ?? raw);
+          const subtitle = hooks.countrySubtitle?.(d.id, raw) ?? 'Map feature';
           const at = inspectPointFromFeature(d as GeoJSON.Feature) ?? undefined;
           hooks.onInspect(name, subtitle, undefined, at);
           hooks.onToast(`Inspecting: ${name}`);
@@ -399,7 +470,7 @@ export function createMapEngine(
 
     const visiblePlaces = places.filter((p) => {
       if (p.kind === 'landmark') return state.showLandmarks && placeVisibleAtTier(p, state.tier);
-      return state.showCities && placeVisibleAtTier(p, state.tier);
+      return state.showCities && !names?.cities && placeVisibleAtTier(p, state.tier);
     });
     for (const place of visiblePlaces) {
       const xy = xyFor(place.lon, place.lat);
@@ -467,6 +538,7 @@ export function createMapEngine(
         .attr('display', xy ? null : 'none')
         .text(mark.name);
     }
+    drawNames();
   }
 
   svg.call(
@@ -488,10 +560,15 @@ export function createMapEngine(
           projection.rotate(applyDragRotate([rotate[0], rotate[1], rotate[2] ?? 0], dx, dy, state.flipped));
         } else {
           const trans = projection.translate();
+          // A flat map only slides, so move the finished drawing and redraw once at the end.
           projection.translate([trans[0] + dx, trans[1] + dy]);
+          const [x, y] = projection.translate();
+          for (const g of layers) g.attr('transform', `translate(${x - drawnAt[0]},${y - drawnAt[1]})`);
+          return;
         }
         redrawPaths();
-      }),
+      })
+      .on('end', () => { namedAt = 0; redrawPaths(); }),
   );
 
   svg.on('mousemove', (event) => {
@@ -592,6 +669,46 @@ export function createMapEngine(
       preserveGlobeRotation = true;
       preserveView = true;
       hooks.onToast('Scale reset (1:100M)');
+    },
+    /** Names of countries, capitals and cities. Pass the rows of context-cities.json and context-towns.json. */
+    setNames(next: { cities?: CityRow[]; towns?: CityRow[] } | null) {
+      const source = fine ?? world;
+      names = next && { ...names, ...next, countries: names?.countries ?? (source ? countryLabels(source as Parameters<typeof countryLabels>[0]) : []) };
+      if (!signal.aborted) render();
+    },
+    /** Finer outlines from a world-atlas TopoJSON object, used from 1:50M on. */
+    setDetail(topology: unknown) {
+      const topo = topology as Parameters<typeof feature>[0];
+      fine = feature(topo, topo.objects.countries) as unknown as WorldCollection;
+      extents = new Map(fine.features.map((f) => {
+        const [[w, s], [e, n]] = d3.geoBounds(f as GeoJSON.Feature);
+        const center: [number, number] = [w <= e ? (w + e) / 2 : (((w + e + 360) / 2 + 540) % 360) - 180, (s + n) / 2];
+        return [f, { center, radius: Math.max(...[[w, s], [w, n], [e, s], [e, n], [w, center[1]], [e, center[1]]].map((c) => d3.geoDistance(center, c as [number, number]))) }];
+      }));
+      if (names) names = { ...names, countries: countryLabels(fine as Parameters<typeof countryLabels>[0]) };
+      if (!signal.aborted) render();
+    },
+    /** Every country and territory that can be selected, by name. */
+    countries() {
+      return [...(names?.countries ?? countryLabels((fine ?? world ?? { type: 'FeatureCollection', features: [] }) as Parameters<typeof countryLabels>[0]))].sort((a, b) => a.name.localeCompare(b.name));
+    },
+    /** Move to a country and select it. */
+    selectCountry(name: string) {
+      const label = this.countries().find((l) => l.name === name);
+      if (!label) return false;
+      const own = (fine ?? world)?.features.find((f) => displayName(f.properties?.name ?? '') === name);
+      const raw = own?.properties?.name ?? name;
+      selectedId = own ? String(own.id ?? raw) : undefined;
+      pendingLookAt = label.at;
+      const [lng, lat] = label.at;
+      render();
+      if (state.projection !== 'orthographic') {
+        const at = projection([lng, lat]), [x, y] = projection.translate();
+        if (at) projection.translate([x + width / 2 - at[0], y + height / 2 - at[1]]);
+        namedAt = 0; redrawPaths();
+      }
+      hooks.onInspect(name, hooks.countrySubtitle?.(label.id, raw) ?? 'Map feature', undefined, label.at);
+      return true;
     },
     armZoom(focal: [number, number] | null) {
       pendingFocal = focal;

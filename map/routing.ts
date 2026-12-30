@@ -1,4 +1,4 @@
-import { distanceKm, line, type Point } from '../layers';
+import { distanceKm, line, point, type Point } from '../layers';
 
 export type TravelMode = 'walk' | 'bike' | 'drive';
 export interface RoadRoute { path: Point[]; km: number; minutes: number; attribution: string; source: string }
@@ -7,6 +7,8 @@ export interface RoutingProvider {
   attribution: string;
   route(points: Point[], mode: TravelMode, signal?: AbortSignal): Promise<RoadRoute>;
 }
+/** Message of the error when the provider knows no way between two stops. */
+export const NO_ROAD = 'No road joins these places';
 export const OSM_ATTRIBUTION = 'OSRM · FOSSGIS · © OpenStreetMap contributors';
 
 /** Each public server hosts ONE profile. The profile named in the URL path is ignored by OSRM,
@@ -17,10 +19,14 @@ export const FOSSGIS: Record<TravelMode, string> = {
   drive: 'https://routing.openstreetmap.de/routed-car/route/v1/driving',
 };
 const fastest: Record<TravelMode, number> = { walk: 9, bike: 40, drive: 160 };
+/** Ferries lift the average of long journeys on foot or by bike. */
+const sailing = 38;
 
 export function osrm(options: {
   servers?: Partial<Record<TravelMode, string>>; attribution?: string; id?: string;
-  timeoutMs?: number; intervalMs?: number; fetch?: typeof fetch;
+  timeoutMs?: number; intervalMs?: number;
+  /** Upper bound for returned geometry. Default 4,000. */
+  maxPoints?: number; fetch?: typeof fetch;
 } = {}): RoutingProvider {
   const servers = { ...(options.servers ? {} : FOSSGIS), ...options.servers } as Partial<Record<TravelMode, string>>;
   const attribution = options.attribution ?? OSM_ATTRIBUTION, id = options.id ?? 'osrm';
@@ -34,16 +40,22 @@ export function osrm(options: {
     if (pause > 0) await new Promise(resolve => setTimeout(resolve, pause));
     signal?.throwIfAborted();
     last = Date.now();
-    const limit = AbortSignal.timeout(options.timeoutMs ?? 8000);
+    const limit = AbortSignal.timeout(options.timeoutMs ?? 20000);
     const response = await (options.fetch ?? fetch)(url, {
       credentials: 'omit', signal: signal ? AbortSignal.any([signal, limit]) : limit,
     });
-    if (!response.ok) throw Error('Routing provider returned ' + response.status);
+    if (!response.ok) {
+      const code = await response.json().then(v => (v as { code?: string })?.code, () => undefined);
+      throw Error(code === 'NoRoute' || code === 'NoSegment' ? NO_ROAD : 'Routing provider returned ' + response.status);
+    }
     const best = (await response.json())?.routes?.[0];
-    const path = line(best?.geometry?.coordinates);
+    // Long routes come back with tens of thousands of points. Validate them all, keep the ones that shape the line.
+    const raw: unknown = best?.geometry?.coordinates;
+    if (!Array.isArray(raw) || raw.length < 2 || raw.length > 400000) throw Error('Incomplete route');
+    const path = simplify(raw.map(p => point(p).map(n => Number(n.toFixed(5))) as Point), options.maxPoints ?? 4000);
     const km = Number(best.distance) / 1000, minutes = Number(best.duration) / 60;
     if (!Number.isFinite(km) || !Number.isFinite(minutes)) throw Error('Incomplete route');
-    if (km > .2 && km / (minutes / 60) > fastest[mode]) throw Error('Provider used another travel mode');
+    if (km > .2 && km / (minutes / 60) > (km > 30 ? Math.max(sailing, fastest[mode]) : fastest[mode])) throw Error('Provider used another travel mode');
     return { path, km, minutes, attribution, source: id };
   }
   return {
@@ -67,6 +79,29 @@ export function osrm(options: {
 }
 
 const rad = Math.PI / 180;
+/** Drop points that do not change the drawn line (Douglas-Peucker). Starts at 3 m and loosens until the line fits. */
+export function simplify(path: Point[], max = 4000, metres = 3): Point[] {
+  if (path.length <= 2) return path;
+  const keep = new Uint8Array(path.length), stack: [number, number][] = [];
+  for (let limit = metres / 111320; ; limit *= 2) {
+    keep.fill(0); keep[0] = keep[path.length - 1] = 1;
+    stack.push([0, path.length - 1]);
+    let count = 2;
+    while (stack.length) {
+      const [from, to] = stack.pop()!, [ax, ay] = path[from], k = Math.cos(ay * rad);
+      const dx = (path[to][0] - ax) * k, dy = path[to][1] - ay, len = dx * dx + dy * dy;
+      let far = 0, at = -1;
+      for (let i = from + 1; i < to; i++) {
+        const x = (path[i][0] - ax) * k, y = path[i][1] - ay;
+        const t = len ? Math.max(0, Math.min(1, (x * dx + y * dy) / len)) : 0;
+        const d = (x - t * dx) ** 2 + (y - t * dy) ** 2;
+        if (d > far) { far = d; at = i; }
+      }
+      if (at > 0 && far > limit * limit) { keep[at] = 1; count++; stack.push([from, at], [at, to]); }
+    }
+    if (count <= Math.max(2, max)) return path.filter((_, i) => keep[i]);
+  }
+}
 /** Points of a flight leg. Short hops bow slightly so return legs stay readable;
  * distances are always measured on the great circle, never on the drawn curve. */
 export function flightArc(a: Point, b: Point, bow = .1, steps = 48): Point[] {

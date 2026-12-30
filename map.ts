@@ -11,6 +11,7 @@ export * from './map/globe3d';
 export * from './map/world';
 export * from './map/sketch';
 export * from './map/routing';
+export * from './map/share';
 export * from './map/search';
 export * from './map/store';
 export * from './map/cluster';

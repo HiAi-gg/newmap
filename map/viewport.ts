@@ -123,8 +123,8 @@ export function streetExit(origin: Overview, scale: number, flatOnly: boolean) {
 export function streetZoom(view: GlobeView, mode: Overview, width: number, height: number, max = 7) {
   const globeWidth = 2 * Math.PI * globeFocal(width, height) * Math.cos(view.rotLat * rad) /
     (cameraDistance(view.scale) - 1);
-  const equalEarth = passportProjection('equalEarth', width, height, view);
-  const x = equalEarth([view.rotLng + 1, view.rotLat])?.[0] ?? width / 2;
+  const flat = passportProjection('equalEarth', width, height, view);
+  const x = flat([view.rotLng + 1, view.rotLat])?.[0] ?? width / 2;
   const pixels = mode === 'map' ? Math.abs(x - width / 2) * 360 : globeWidth;
   return Math.max(1, Math.min(max, Math.log2(pixels / 512)));
 }

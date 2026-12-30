@@ -1,14 +1,26 @@
-import { geoArea, geoContains, geoDistance, geoEqualEarth, geoOrthographic, geoPath, type GeoProjection } from 'd3-geo';
-export interface GlobeView { rotLng: number; rotLat: number; scale: number; centerFlat?: boolean }
+import { geoArea, geoContains, geoDistance, geoEqualEarth, geoMercator, geoOrthographic, geoPath, type GeoProjection } from 'd3-geo';
+export interface GlobeView { rotLng: number; rotLat: number; scale: number; centerFlat?: boolean;
+  /** Drawing of the flat map. Equal Earth keeps true areas and is the default. Mercator keeps angles and matches street tiles. */
+  flat?: FlatProjection }
+export type FlatProjection = 'equalEarth' | 'mercator';
 export interface LonLat { lng: number; lat: number }
 export interface CountryPoly extends LonLat { id: string; name: string; c: number[][][][] }
 /** Pure local renderer. Caller owns the canvas, geometry and account lifecycle. */
 export type PassportProjection = 'equalEarth' | 'orthographic';
 
+const WORLD_WIDTH = geoEqualEarth().scale(1).translate([0, 0])([180, 0])![0] * 2;
+/** Web maps stop here, where the Mercator world is a square. */
+const MERCATOR_EDGE = 85.0511;
+
 export function passportProjection(mode: PassportProjection, width: number, height: number, view: GlobeView): GeoProjection {
-  const projection = mode === 'orthographic' ? geoOrthographic().clipAngle(90) : geoEqualEarth();
+  let projection: GeoProjection = mode === 'orthographic' ? geoOrthographic().clipAngle(90) : geoEqualEarth();
   projection.fitExtent([[12, 12], [Math.max(13, width - 12), Math.max(13, height - 12)]], { type: 'Sphere' });
-  if (mode === 'equalEarth' && view.centerFlat) projection.center([0, view.rotLat]);
+  if (mode === 'equalEarth' && view.flat === 'mercator') {
+    // Same width as Equal Earth at the equator, so switching keeps the zoom.
+    const wide = projection.scale() * WORLD_WIDTH, middle = projection.translate();
+    projection = geoMercator().scale(wide / (2 * Math.PI)).translate(middle);
+  }
+  if (mode === 'equalEarth' && view.centerFlat) projection.center([0, view.flat === 'mercator' ? Math.max(-MERCATOR_EDGE, Math.min(MERCATOR_EDGE, view.rotLat)) : view.rotLat]);
   projection.rotate(mode === 'orthographic' ? [-view.rotLng, -view.rotLat, 0] : [-view.rotLng, 0, 0]);
   projection.scale(projection.scale() * view.scale);
   projection.clipExtent([[0, 0], [width, height]]);

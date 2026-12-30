@@ -1,6 +1,7 @@
 import { geoArea, geoBounds, geoCentroid, geoContains, geoDistance } from 'd3-geo';
 import { feature } from 'topojson-client';
 import type { Topology, GeometryCollection } from 'topojson-specification';
+import { displayName, ISLANDS, UNNAMED } from '../engine/names';
 import coarse from '../data/countries-110m.json';
 import portugal from '../data/portugal.json';
 
@@ -23,7 +24,7 @@ export function readAtlas(topology: unknown): Atlas {
   const countries = feature(world, world.objects.countries as GeometryCollection<{ name: string }>).features;
   const pieces: Piece[] = [], labels: Atlas['labels'] = [];
   for (const country of countries) {
-    const id = String(country.id ?? ''), name = country.properties?.name ?? '';
+    const id = String(country.id ?? ''), raw = country.properties?.name ?? '', name = displayName(raw);
     const parts = (country.geometry.type === 'Polygon' ? [country.geometry.coordinates] : country.geometry.type === 'MultiPolygon' ? country.geometry.coordinates : []) as Ring[][];
     let main: Piece | undefined, size = 0;
     for (const part of parts) {
@@ -31,8 +32,9 @@ export function readAtlas(topology: unknown): Atlas {
       pieces.push(p);
       if (area > size) { size = area; main = p; }
     }
-    if (main) labels.push({ id, name, at: geoCentroid(main.geometry), size });
+    if (main && !UNNAMED.has(raw)) labels.push({ id, name, at: geoCentroid(main.geometry), size });
   }
+  if (countries.length > 200) labels.push(...ISLANDS.filter(i => !labels.some(l => l.id === i.id)));
   labels.sort((a, b) => b.size - a.size);
   return { pieces, labels };
 }

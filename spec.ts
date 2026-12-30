@@ -43,6 +43,8 @@ export type MapSpec = {
   layers?: Layer[];
   routes?: Route[];
   view?: View;
+  /** Drawing of the flat map. Equal Earth shows true areas and is the default. Mercator keeps angles, like most web maps. */
+  projection?: "equalEarth" | "mercator";
   /** Show marker names on the map. Default true. */
   labels?: boolean;
   /** Merge crowded markers. Default true. */
@@ -213,6 +215,10 @@ export function validate(data: unknown): MapSpec {
     if (!["flat", "globe"].includes(v?.projection) || !Number.isFinite(v.zoom) || v.zoom < 0.5 || v.zoom > 100000)
       throw Error("view");
     out.view = { projection: v.projection, center: line([v.center, v.center])[0], zoom: v.zoom };
+  }
+  if (s.projection !== undefined) {
+    if (!["equalEarth", "mercator"].includes(s.projection)) throw Error("projection");
+    if (s.projection === "mercator") out.projection = "mercator";
   }
   if (s.labels === false) out.labels = false;
   if (s.cluster === false) out.cluster = false;

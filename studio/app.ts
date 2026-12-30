@@ -5,12 +5,13 @@ import { createMap, renderStill, type NewMap } from '../map/create';
 import { ICONS, type IconName } from '../map/icons';
 import { maplibreFrom } from '../map/loaders';
 import { inkOn } from '../map/palette';
-import { osrm, type TravelMode } from '../map/routing';
+import { NO_ROAD, osrm, type TravelMode } from '../map/routing';
 import { countryName, createSearch, httpSearch, photon, placeContext, type FoundPlace } from '../map/search';
+import { shareLink } from '../map/share';
 import { createStore } from '../map/store';
 import { openFreeMap } from '../map/streets';
 import { searchPack } from '../packs';
-import { compose, decode, draft, packLink, search as samples, unpackLink, validate, type MapSpec, type Marker, type RouteMode } from '../spec';
+import { decode, draft, search as samples, unpackLink, validate, type MapSpec, type Marker, type RouteMode } from '../spec';
 import { copy, download, get, h, icon, toast } from './dom';
 import { allow, allowed, drafts, readPublic, type Draft, type Source } from './drafts';
 import * as edit from './edit';
@@ -36,6 +37,7 @@ function mountMap() {
     ...(online ? {
       detail: async () => { const raw = await remote('countries-50m')(); atlas = readAtlas(raw); return raw; },
       context: async () => context = await remote('context-cities')(),
+      towns: remote('context-towns'),
       streets: openFreeMap(maplibreFrom('vendor')),
     } : {}),
     confirmStreets: () => consent('streets', 'Show street detail?', 'Street maps come from OpenFreeMap. That service will see your IP address and the area you look at. Your places and notes stay here.', 'Show streets'),
@@ -62,7 +64,7 @@ function inset() {
 }
 
 /* ---------- history and saving ---------- */
-let saving: ReturnType<typeof setTimeout> | undefined;
+let saving: ReturnType<typeof setTimeout> | undefined, roading: ReturnType<typeof setTimeout> | undefined;
 function save() {
   clearTimeout(saving); saving = undefined;
   const spec = store.get();
@@ -75,6 +77,7 @@ store.subscribe(spec => {
   render();
   get('saved').textContent = '';
   clearTimeout(saving); saving = setTimeout(save, 500);
+  clearTimeout(roading); roading = setTimeout(keepRoads, 500);
 });
 addEventListener('pagehide', () => { if (saving) save(); });
 const commit = (next: MapSpec, group?: string) => {
@@ -165,27 +168,48 @@ function placesTab(): Node[] {
   if (!spec.markers.length) return [h('div', { class: 'stack' },
     h('p', {}, spec.values ? 'This map colors countries and has no places yet.' : 'Search for a city above, or use the pin to click a place on the map.'),
     h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => setAdding(true) }, icon('pin'), 'Click the map'), h('button', { class: 'btn', type: 'button', onclick: gallery }, icon('grid'), 'See examples')))];
-  const road = route && !['flight', 'line'].includes(route.mode), stops = route?.stops ?? [];
+  const road = route && isRoad(route.mode), stops = route?.stops ?? [];
   const length = route && (route.km ?? distanceKm(stops.flatMap(id => { const m = byId(id); return m ? [m.coordinates] : []; })));
   const out: Node[] = [];
   if ((spec.routes?.length ?? 0) > 1) out.push(h('label', { class: 'field' }, 'Route', h('select', { onchange: (e: Event) => { routeId = (e.target as HTMLSelectElement).value; render(); } }, ...spec.routes!.map((r, i) => { const o = h('option', { value: r.id }, r.label ?? 'Route ' + (i + 1)); o.selected = r === route; return o; }))));
   if (spec.markers.length > 1) out.push(h('div', { class: 'modes', role: 'group', 'aria-label': 'How places are joined' }, ...MODES.map(([mode, glyph, name]) =>
-    h('button', { type: 'button', title: name, 'aria-label': name, 'aria-pressed': String((route?.mode ?? null) === mode), onclick: () => { map.reset(); commit(edit.setMode(store.get(), mode, routeId)); } }, icon(glyph)))));
+    h('button', { type: 'button', title: name, 'aria-label': name, 'aria-pressed': String((route?.mode ?? null) === mode), onclick: () => { map.reset(); if (commit(edit.setMode(store.get(), mode, routeId)) && online && mode && isRoad(mode)) void followRoads(); } }, icon(glyph)))));
   if (route && stops.length > 1) out.push(h('div', { class: 'row hint' }, h('span', {}, km(length!) + (route.minutes ? ` · ${route.minutes < 90 ? Math.round(route.minutes) + ' min' : (route.minutes / 60).toFixed(1) + ' h'}` : route.mode === 'flight' || route.path ? '' : ' in a straight line')),
-    road && !route.path && h('button', { type: 'button', class: 'btn', id: 'roads', onclick: followRoads }, 'Follow real roads')));
+    road && !route.path && online && h('button', { type: 'button', class: 'btn', id: 'roads', disabled: finding.has(route.id), onclick: () => followRoads() }, finding.has(route.id) ? 'Finding the route…' : 'Follow real roads')));
   out.push(h('ol', { class: 'stops' + (road && !route.path ? ' road' : ''), style: route?.color || spec.accent ? '--c:' + (route?.color ?? spec.accent) : '' }, ...spec.markers.map((m, i) => stopRow(m, i, stops, spec.markers.length))));
   return [h('div', { class: 'stack' }, ...out)];
 }
-async function followRoads() {
-  const spec = store.get(), route = spec.routes?.find(r => r.id === routeId);
-  if (!route || !(await consent('routing', 'Find the route on real roads?', 'The stops of this route are sent to the public OSRM service run by FOSSGIS. It will see their coordinates and your IP address, but not names or notes.', 'Find the route'))) return;
-  const button = get<HTMLButtonElement>('roads'); if (button) { button.disabled = true; button.textContent = 'Finding the route…'; }
+const isRoad = (mode: RouteMode): mode is TravelMode => !['flight', 'line'].includes(mode);
+type Road = NonNullable<MapSpec['routes']>[number];
+/** Routes being fetched, and the last request that found nothing, so that editing never repeats it. */
+const finding = new Map<string, AbortController>(), missed = new Map<string, string>(), inFlight = new Map<string, string>();
+const signature = (r: Road) => r.mode + r.stops.map(id => byId(id)?.coordinates.join()).join(';');
+async function followRoads(id = routeId, quiet = false) {
+  const route = store.get().routes?.find(r => r.id === id);
+  if (!route || route.path || route.stops.length < 2 || !isRoad(route.mode)) return;
+  if (!quiet && !(await consent('roads', 'Find the route on real roads?', 'The stops of this route are sent to the public OSRM service run by FOSSGIS. It will see their coordinates and your IP address, but not names or notes. Later changes to a road route are sent the same way.', 'Find the route'))) return;
+  const mark = signature(route), own = new AbortController();
+  finding.get(id)?.abort(); finding.set(id, own); inFlight.set(id, mark); render();
+  const current = () => { const now = store.get().routes?.find(r => r.id === id); return !own.signal.aborted && now && !now.path && signature(now) === mark; };
   try {
-    const found = await router.route(route.stops.map(id => byId(id)!.coordinates), route.mode as TravelMode);
-    const now = store.get().routes?.find(r => r.id === route.id);
-    if (!now || now.stops.join() !== route.stops.join() || now.mode !== route.mode) return;
-    commit(edit.editRoute(store.get(), route.id, { path: found.path, km: Number(found.km.toFixed(2)), minutes: Math.round(found.minutes), attribution: found.attribution }));
-  } catch { render(); toast('No road route came back. The dotted line stays until you try again.', { label: 'Try again', run: followRoads }); }
+    const found = await router.route(route.stops.map(s => byId(s)!.coordinates), route.mode, own.signal);
+    if (!current()) return;
+    missed.delete(id);
+    // The road completes the edit that asked for it. One undo takes both back.
+    store.amend(edit.editRoute(store.get(), id, { path: found.path, km: Number(found.km.toFixed(2)), minutes: Math.round(found.minutes), attribution: found.attribution }));
+  } catch (error) {
+    if (!current()) return;
+    missed.set(id, mark);
+    toast((error as Error).message === NO_ROAD ? 'No road joins these places. The dotted line is straight.' : 'The route service did not answer. The dotted line is straight.', { label: 'Try again', run: () => followRoads(id) });
+  } finally { if (finding.get(id) === own) { finding.delete(id); render(); } }
+}
+/** After a stop moved, was added or removed, fetch its road again. Only for people who agreed before. */
+function keepRoads() {
+  if (viewing || !online || !allowed('roads')) return;
+  for (const r of store.get().routes ?? []) if (isRoad(r.mode) && !r.path && r.stops.length > 1 && missed.get(r.id) !== signature(r)) {
+    if (finding.has(r.id) && inFlight.get(r.id) === signature(r)) continue;
+    void followRoads(r.id, true);
+  }
 }
 const router = osrm();
 const addresses = photon({ near: () => store.get().markers.length ? map.getView().center : undefined });
@@ -221,7 +245,10 @@ function lookTab(): Node[] {
   const globe = map.getView().projection === 'globe';
   return [h('div', { class: 'stack' },
     h('div', { class: 'field' }, 'Style', h('div', { class: 'row' }, ...([['light', 'Light'], ['night', 'Night'], ['heat', 'Heat map']] as const).map(([v, name]) => h('button', { class: 'btn', type: 'button', 'aria-pressed': String((spec.style ?? 'light') === v), onclick: () => set({ style: v === 'light' ? undefined : v }) }, name)))),
-    h('div', { class: 'field' }, 'Shape', h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', 'aria-pressed': String(!globe), onclick: () => { map.setProjection('flat'); render(); } }, 'Flat map'), h('button', { class: 'btn', type: 'button', 'aria-pressed': String(globe), onclick: () => { map.setProjection('globe'); render(); } }, 'Globe'))),
+    h('div', { class: 'field' }, 'Shape', h('div', { class: 'row' },
+      ...([['equalEarth', 'Equal Earth'], ['mercator', 'Mercator']] as const).map(([v, name]) => h('button', { class: 'btn', type: 'button', 'aria-pressed': String(!globe && (spec.projection ?? 'equalEarth') === v), onclick: () => { map.setProjection('flat'); set({ projection: v === 'mercator' ? v : undefined }); render(); } }, name)),
+      h('button', { class: 'btn', type: 'button', 'aria-pressed': String(globe), onclick: () => { map.setProjection('globe'); render(); } }, 'Globe')),
+      h('small', { class: 'hint' }, globe ? 'A globe has no distortion of its own, but shows one side at a time.' : spec.projection === 'mercator' ? 'Mercator keeps angles, like most web maps. Countries far from the equator look larger than they are.' : 'Equal Earth shows every country at its true relative size.')),
     h('div', { class: 'field' }, 'Main color', swatches(spec.accent, color => set({ accent: color }))),
     check('Show place names', spec.labels !== false, v => set({ labels: v ? undefined : false })),
     check('Group crowded places', spec.cluster !== false, v => set({ cluster: v ? undefined : false })),
@@ -427,9 +454,9 @@ const file = () => (store.get().title || 'map').toLowerCase().replace(/[^\p{L}\p
 const saveFile = () => download(file() + '.json', JSON.stringify(store.get(), null, 2));
 const page = () => location.origin + location.pathname;
 async function links() {
-  const spec = store.get(), short = compose(spec, page()), url = short.url ?? await packLink(spec, page());
+  const { url } = await shareLink(store.get(), page());
   const safe = (s: string) => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
-  return url ? { url, iframe: `<iframe src="${safe(url)}" title="${safe(spec.title ?? 'Map')}" width="100%" height="480" style="border:0" loading="lazy" allowfullscreen></iframe>` } : undefined;
+  return url ? { url, iframe: `<iframe src="${safe(url)}" title="${safe(store.get().title ?? 'Map')}" width="100%" height="480" style="border:0" loading="lazy" allowfullscreen></iframe>` } : undefined;
 }
 const row = (text: string, label: string, done: string, main = false) => h('div', { class: 'copy' }, h('code', {}, text.length > 420 ? text.slice(0, 260) + ' … ' + text.slice(-90) : text), h('button', { class: 'btn' + (main ? ' main' : ''), type: 'button', onclick: () => copy(text, done) }, label));
 const nothing = () => { const s = store.get(); if (s.markers.length || s.values || s.lines || s.polygons) return false; toast('Add a place first'); return true; };

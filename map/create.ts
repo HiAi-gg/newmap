@@ -1,5 +1,5 @@
 import { geoDistance } from 'd3-geo';
-import { passportProjection, projectedPoint } from '../engine/personal';
+import { passportProjection, projectedPoint, type FlatProjection } from '../engine/personal';
 import { distanceKm, type Point } from '../layers';
 import { draft, type MapSpec } from '../spec';
 import { coarseAtlas, pieceAt, readAtlas, type Atlas } from './atlas';
@@ -22,6 +22,8 @@ export interface CreateMapOptions {
   detail?: unknown | (() => Promise<unknown>);
   /** Orientation labels: rows of [name, longitude, latitude, population, capital]. */
   context?: Scene['context'] | (() => Promise<Scene['context']>);
+  /** More rows for closer zooms. A function is called only when someone zooms in. */
+  towns?: Scene['context'] | (() => Promise<Scene['context']>);
   globe?: (host: HTMLElement, lost: () => void, size: { width: number; height: number }) => Promise<GlobeLayer | null>;
   controls?: boolean; legend?: boolean; card?: boolean;
   /** Replace the built-in English interface texts. */
@@ -58,7 +60,7 @@ export const MESSAGES = {
 };
 
 /** Fit a set of coordinates, including routes across the date line. */
-export function fitView(points: Point[], width: number, height: number, mode: 'flat' | 'globe', pad = { top: 48, right: 48, bottom: 48, left: 48 }, limit = 90) {
+export function fitView(points: Point[], width: number, height: number, mode: 'flat' | 'globe', pad = { top: 48, right: 48, bottom: 48, left: 48 }, limit = 90, flat?: FlatProjection) {
   // An empty flat map on a tall screen would be a thin strip, so crop its sides.
   if (!points.length) return { lng: 10, lat: mode === 'flat' ? 14 : 22, scale: mode === 'flat' ? Math.max(1, Math.min(2.1, height / width * 1.15)) : 1 };
   const span = (list: number[]) => Math.max(...list) - Math.min(...list), mid = (list: number[]) => (Math.max(...list) + Math.min(...list)) / 2;
@@ -68,7 +70,7 @@ export function fitView(points: Point[], width: number, height: number, mode: 'f
   const projection = mode === 'globe' ? 'orthographic' as const : 'equalEarth' as const;
   const w = Math.max(60, width - pad.left - pad.right), h = Math.max(60, height - pad.top - pad.bottom);
   const box = (scale: number) => {
-    const frame = { rotLng: view.lng, rotLat: view.lat, scale, centerFlat: true };
+    const frame = { rotLng: view.lng, rotLat: view.lat, scale, centerFlat: true, flat };
     const project = passportProjection(projection, width, height, frame).clipExtent(null);
     const at = points.map(p => mode === 'globe' && geoDistance([view.lng, view.lat], p) > 1.45 ? null : project(p)).filter(p => p !== null);
     if (at.length < points.length) return null;
@@ -96,12 +98,12 @@ export function renderStill(canvas: HTMLCanvasElement, document: MapSpec, option
   const spec = draft(document), { width, height } = options, ratio = options.ratio ?? 2;
   const mode = spec.view?.projection === 'globe' ? 'globe' as const : 'map' as const;
   const view = spec.view ? { lng: spec.view.center[0], lat: spec.view.center[1], scale: spec.view.zoom }
-    : fitView(extent(spec), width, height, 'flat', { top: 34, right: 34, bottom: 34, left: 34 }, 9000);
+    : fitView(extent(spec), width, height, 'flat', { top: 34, right: 34, bottom: 34, left: 34 }, 9000, spec.projection);
   canvas.width = width * ratio; canvas.height = height * ratio;
   const ctx = canvas.getContext('2d')!;
   ctx.scale(ratio, ratio);
   atlasOverview(() => ({ spec, palette: palette(options.theme ?? (spec.style === 'night' ? 'dark' : 'light')), selected: '', atlas: options.atlas, context: options.context }))
-    .draw(ctx, { width, height, mode, moving: false, view: { rotLng: view.lng, rotLat: view.lat, scale: view.scale, centerFlat: true } });
+    .draw(ctx, { width, height, mode, moving: false, view: { rotLng: view.lng, rotLat: view.lat, scale: view.scale, centerFlat: true, flat: spec.projection } });
 }
 
 /** Every coordinate that should stay visible. */
@@ -128,6 +130,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
   const mode = (): MapThemeMode => theme === 'auto' ? (dark.matches ? 'dark' : 'light') : theme ?? (spec.style === 'night' ? 'dark' : 'light');
   const paints = options.palette ?? palette, say = { ...MESSAGES, ...options.messages };
   let atlas: Atlas | undefined, context: Scene['context'];
+  let towns: Scene['towns'], asked = false;
   let traveler: Scene['traveler'];
   let covered = (): Scene['reserved'] => undefined;
 
@@ -137,12 +140,12 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
   host.replaceChildren(root); root.append(style);
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, name: string) => { const n = doc.createElement(tag); n.className = name; root.append(n); return n; };
 
-  const scene = (): Scene => ({ spec, palette: paints(mode()), selected, atlas, context, traveler, reserved: covered() });
+  const scene = (): Scene => ({ spec, palette: paints(mode()), selected, atlas, context, towns, traveler, reserved: covered() });
   let granted = false, frameStreets = false;
   const controller = createMapController(root, {
     overview: atlasOverview(scene),
     globe: options.globe,
-    view: spec.view ? { rotLng: spec.view.center[0], rotLat: spec.view.center[1], scale: spec.view.zoom } : undefined,
+    view: { flat: spec.projection, ...(spec.view ? { rotLng: spec.view.center[0], rotLat: spec.view.center[1], scale: spec.view.zoom } : {}) },
     mode: spec.view?.projection === 'globe' ? 'globe' : 'map',
     maxScale: 30000, streetScale: 70, maxHandoverZoom: 9, streetPitch: 40,
     interactive: options.interactive, wheel: options.wheel,
@@ -210,6 +213,10 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
     tip.hidden = !at || (h!.kind === 'marker' && spec.labels !== false);
     if (at) { tip.textContent = h!.name ?? ''; tip.style.left = Math.max(60, Math.min(root.clientWidth - 60, at.x)) + 'px'; tip.style.top = Math.max(34, at.y) + 'px'; }
     credits(state);
+    if (!asked && options.towns && context && state.mode !== 'street' && state.view.scale > 9) {
+      asked = true;
+      lazy(options.towns as (() => Promise<Scene['context']>) | undefined, value => { towns = value; });
+    }
     options.onView?.(getView(), state.engine);
   }
   function credits(state = controller.state) {
@@ -293,7 +300,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
       controller.streets.fitMarkers(all.map(([lng, lat]) => ({ lng, lat })), animate, pad());
       return;
     }
-    const goal = fitView(all, root.clientWidth, root.clientHeight, controller.state.mode === 'globe' ? 'globe' : 'flat', pad(), all.length > 1 ? 24000 : 24);
+    const goal = fitView(all, root.clientWidth, root.clientHeight, controller.state.mode === 'globe' ? 'globe' : 'flat', pad(), all.length > 1 ? 24000 : 24, controller.state.view.flat);
     if (controller.state.mode === 'globe') goal.scale = Math.min(goal.scale, 14);
     controller.animateTo(goal, animate ? 700 : 0);
   }
@@ -302,7 +309,9 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
     return { projection: (m === 'street' ? origin : m) === 'globe' ? 'globe' : 'flat', center: [Number(view.rotLng.toFixed(5)), Number(view.rotLat.toFixed(5))], zoom: Number(view.scale.toFixed(3)) };
   }
   const zoomBy = (factor: number) => controller.zoomBy(factor);
-  function setProjection(next: 'flat' | 'globe') {
+  /** 'flat' keeps the current flat drawing. 'equalEarth' and 'mercator' choose it. */
+  function setProjection(next: 'flat' | 'globe' | FlatProjection) {
+    if (next === 'equalEarth' || next === 'mercator') controller.setView({ flat: next === 'mercator' ? next : undefined });
     controller.setMode(next === 'globe' ? 'globe' : 'map');
     if (next === 'globe' && controller.state.view.scale > 3) controller.animateTo({ lng: controller.state.view.rotLng, lat: controller.state.view.rotLat, scale: 1.1 });
   }
@@ -408,6 +417,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
     get document() { return spec; },
     update(next: MapSpec, { refit = false } = {}) {
       const clean = draft(next), playing = JSON.stringify(routesOf(clean)) !== JSON.stringify(routesOf(spec));
+      if (clean.projection !== spec.projection) controller.setView({ flat: clean.projection });
       spec = clean;
       if (playing || (traveler && !timeline())) reset(); else line = undefined;
       if (selected && !spec.markers.some(m => m.id === selected)) selected = '';

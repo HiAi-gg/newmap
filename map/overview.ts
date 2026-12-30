@@ -17,9 +17,17 @@ export interface Scene {
   atlas?: Atlas;
   /** [name, longitude, latitude, population, capital] for orientation labels. */
   context?: [string, number, number, number, number][];
+  /** The same rows for smaller places, sorted by population. Used at closer zooms. */
+  towns?: Scene['context'];
   traveler?: { point: Point; done: Point[] };
   /** Screen areas under host controls: [left, top, right, bottom]. Names stay out of them. */
   reserved?: [number, number, number, number][];
+}
+const seats = new WeakMap<object, NonNullable<Scene['context']>>();
+function capitals(rows: NonNullable<Scene['context']>) {
+  let list = seats.get(rows);
+  if (!list) seats.set(rows, list = rows.filter(r => r[4]));
+  return list;
 }
 export const HEAT = ['#2c7fb8', '#41b6c4', '#c7e9b4', '#fed976', '#fd8d3c', '#e31a1c'];
 export const RAMP = { light: ['#dcefee', '#a9d8d3', '#67b5b4', '#2f8794', '#0d5668'], dark: ['#21485a', '#27687a', '#2f8f95', '#57bcae', '#a8ead0'] };
@@ -260,20 +268,37 @@ export function atlasOverview(scene: () => Scene): OverviewRenderer {
       ctx.globalAlpha = 1;
       return true;
     };
-    if (scale < 60) for (const l of atlas.labels) {
-      if (l.size * scale * scale < .06) break;
-      put(l.name, ...l.at, '600 ' + (scale > 4 ? 13 : 11) + 'px ' + FONT, false, .72);
+    // Skip far places before projecting them. There are thousands of rows.
+    const reachDeg = reach(projection, f) * 57.3 + 1, tall = f.view.rotLat;
+    const near = (lng: number, lat: number) => reachDeg > 90 || (Math.abs(lat - tall) < reachDeg && geoDistance([f.view.rotLng, tall], [lng, lat]) * 57.3 < reachDeg);
+    const small: Atlas['labels'] = [];
+    if (scale < 60) for (const l of (s.atlas ?? atlas).labels) {
+      if (l.size * scale * scale < .006) { small.push(l); continue; }
+      if (near(...l.at)) put(l.name, ...l.at, '600 ' + (scale > 4 && l.size * scale * scale > .1 ? 13 : 11) + 'px ' + FONT, false, .72);
     }
     // Country values are read against country names. City names would only cover the colors.
-    if (scale < 2.4 || !s.context || s.spec.values) return;
-    const least = 9e6 / scale ** 1.45, max = f.width < 600 ? 16 : 40;
-    let shown = 0;
-    for (const [name, lng, lat, people, capital] of s.context) {
-      if (shown >= max) break;
-      if (people < (capital ? least / 6 : least)) continue;
-      // A marker already names this place.
-      if (s.spec.markers.some(m => Math.abs(m.coordinates[0] - lng) < .12 && Math.abs(m.coordinates[1] - lat) < .12)) continue;
-      if (put(name, lng, lat, (capital ? '600 ' : '500 ') + '11.5px ' + FONT, true, .85)) shown++;
+    if (s.context && !s.spec.values) {
+      const least = 7e6 / scale ** 1.5, max = f.width < 600 ? 26 : 90;
+      let shown = 0;
+      const city = ([name, lng, lat, , capital]: NonNullable<Scene['context']>[number]) => {
+        // A marker already names this place.
+        if (!near(lng, lat) || s.spec.markers.some(m => Math.abs(m.coordinates[0] - lng) < .12 && Math.abs(m.coordinates[1] - lat) < .12)) return;
+        if (put(name, lng, lat, (capital ? '700 ' : '500 ') + '11.5px ' + FONT, true, .85)) { shown++; return; }
+        const at = capital && projectedPoint(projection, modeOf(f), f.view, lng, lat);
+        // Without room for the name a capital keeps its dot.
+        if (at && free([at.x - 3, at.y - 3, at.x + 3, at.y + 3])) { ctx.beginPath(); ctx.arc(at.x, at.y, 2, 0, 7); ctx.globalAlpha = .6; ctx.fillStyle = p.labelText; ctx.fill(); ctx.globalAlpha = 1; }
+      };
+      for (const row of capitals(s.context)) if (scale >= 3.5 || row[3] >= least / (scale < 1.5 ? 4 : 12)) city(row);
+      for (const rows of [s.context, scale > 9 ? s.towns ?? [] : []]) for (const row of rows) {
+        if (shown >= max || row[3] < least) break;
+        if (!row[4]) city(row);
+      }
+    }
+    // Island states and microstates come last so that they never replace a neighbouring capital.
+    if (scale >= 3.5) for (const l of small) if (near(...l.at)) {
+      const at = projectedPoint(projection, modeOf(f), f.view, ...l.at);
+      const above = at && projection.invert?.([at.x, at.y - 13]);
+      if (!put(l.name, ...l.at, '600 11px ' + FONT, false, .72) && above) put(l.name, ...above, '600 11px ' + FONT, false, .72);
     }
   }
 

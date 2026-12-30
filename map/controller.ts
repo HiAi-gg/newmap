@@ -124,7 +124,7 @@ export function createMapController(host: HTMLElement, options: ControllerOption
     globeHost.style.display = three ? '' : 'none';
     canvas.style.display = street && state.streetReady ? 'none' : 'block';
     canvas.style.opacity = three ? '.001' : '';
-    canvas.dataset.projection = state.mode === 'globe' ? 'orthographic' : state.mode === 'street' ? 'mercator' : 'equalEarth';
+    canvas.dataset.projection = state.mode === 'globe' ? 'orthographic' : state.mode === 'street' ? 'mercator' : state.view.flat ?? 'equalEarth';
     canvas.dataset.zoom = String(state.view.scale);
     if (interactive) canvas.style.cursor = picking ? 'crosshair' : state.dragging ? 'grabbing' : state.hover ? 'pointer' : 'grab';
     options.onState?.({ ...state, view: { ...state.view } });

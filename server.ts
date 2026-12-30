@@ -40,6 +40,7 @@ const tools = [
           id: string, stops: { type: "array", items: string }, mode: { type: "string", enum: ["flight", "line", "walk", "bike", "drive"] },
           label: string, color: string, path: { type: "array", items: pair }, km: { type: "number" }, minutes: { type: "number" }, attribution: string } } },
         layers: { type: "array", items: { type: "object", required: ["id", "name"], properties: { id: string, name: string, visible: { type: "boolean" } } } },
+        projection: { type: "string", enum: ["equalEarth", "mercator"], description: "Flat map drawing. equalEarth keeps true areas and is the default. mercator keeps angles." },
         view: { type: "object", required: ["projection", "center", "zoom"], properties: { projection: { type: "string", enum: ["flat", "globe"] }, center: pair, zoom: { type: "number" } } },
         labels: { type: "boolean" }, cluster: { type: "boolean" }, basemap: { type: "string", enum: ["atlas", "streets"] },
         values: { type: "object", additionalProperties: { type: "number" } },
@@ -150,6 +151,7 @@ if (import.meta.main) {
   const assets: Record<string, string> = {
     "data/countries-50m.json": import.meta.dir + "/data/countries-50m.json",
     "data/context-cities.json": import.meta.dir + "/data/context-cities.json",
+    "data/context-towns.json": import.meta.dir + "/data/context-towns.json",
     "data/examples.json": import.meta.dir + "/studio/thumbs.json",
     "vendor/maplibre-gl.js": modules + "maplibre-gl/dist/maplibre-gl.js",
     "vendor/maplibre-gl.css": modules + "maplibre-gl/dist/maplibre-gl.css",

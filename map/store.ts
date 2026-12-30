@@ -12,6 +12,8 @@ export function createStore<T>(initial: T, limit = 200) {
       if (!group || group !== tag) past = [...past, present].slice(-limit);
       tag = group; present = next; future = []; emit();
     },
+    /** Complete the current step with data that arrived later. Undo still returns to the step before. */
+    amend(next: T) { if (next !== present) { present = next; emit(); } },
     /** End a grouped edit, for example when a field loses focus. */
     seal() { tag = undefined; },
     reset(next: T) { past = []; future = []; tag = undefined; present = next; emit(); },
