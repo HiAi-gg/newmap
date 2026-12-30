@@ -1,6 +1,6 @@
 {
   "name": "@hiai-gg/newmap",
-  "version": "0.1.0-alpha.4",
+  "version": "0.3.0-rc.1",
   "type": "module",
   "private": true,
   "license": "MIT",
@@ -8,6 +8,14 @@
     ".": {
       "types": "./dist/standalone.d.ts",
       "import": "./dist/newmap.mjs"
+    },
+    "./engine": {
+      "types": "./dist/engine.d.ts",
+      "import": "./dist/engine.mjs"
+    },
+    "./personal": {
+      "types": "./dist/engine/personal.d.ts",
+      "import": "./dist/personal.mjs"
     }
   },
   "scripts": {

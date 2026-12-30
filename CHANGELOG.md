@@ -1,5 +1,8 @@
 # NewMap releases
 
+## 0.3.0-rc.1
+- Added the SVG engine, two-map demo and a separate local personal map renderer.
+
 ## 0.1.0-alpha.4
 - Added coordinate input, local place packs, 8,802 airports and 4,822 country and region label points.
 

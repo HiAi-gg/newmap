@@ -137,6 +137,10 @@ if (import.meta.main) {
     if (!offline.includes('id="offline-cities"')) throw Error("Missing offline index");
     await Bun.write("dist/offline.html", offline);
     await Bun.write("dist/newmap.mjs", sdk);
+    for (const [file,entry] of [["engine","engine"],["personal","engine/personal"]]) {
+      await Bun.write("dist/"+file+".mjs", "/*"+licenses.replaceAll("*/","* /")+"*/\n"+await bundle(entry));
+    }
+    await Bun.write("dist/demo.html", Bun.file(import.meta.dir+"/examples/demo.html"));
   } else {
     const port = Number(process.env.NEWMAP_PORT ?? 48591);
     const base = "http://127.0.0.1:" + port + "/";

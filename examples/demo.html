@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NewMap · Compare projections</title>
+<style>body{font:16px system-ui;color:#183636;background:#f5f8f6;margin:4vw}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px}
+.map{height:clamp(240px,36vw,540px);overflow:hidden;background:#d7e8eb;border-radius:16px}button{padding:10px 15px;border:1px solid #aac2bf;border-radius:24px;color:inherit;background:white;margin:6px 0;cursor:pointer}svg{display:block;touch-action:none}output{display:block}</style>
+<h1>One planet, two projections</h1><p>Drag each map separately. Choose a country to inspect it.</p><main></main>
+<p>Natural Earth · Independent educational visualization</p>
+<script type="module">
+import {createMapEngine} from './engine.mjs'
+for(const projection of ['equalEarth','orthographic']){
+ const pane=document.createElement('section')
+ pane.innerHTML='<h2></h2><div class="map"><svg></svg></div><button>Change projection</button> <button>Restart</button><output></output>'
+ document.querySelector('main').append(pane)
+ const [title,host,change,restart,info]=pane.children
+ const options=['equalEarth','orthographic','mercator']
+ let app
+ function start(){
+   app?.destroy()
+   const state={projection,tier:'100M',theme:'unBlue',chrome:'light',showGraticule:true,flipped:false,showDggs:false,showTissot:false,showCities:false,showLandmarks:false,showPhysical:false}
+   const label=({projection:p})=>title.textContent=({equalEarth:'Equal Earth',orthographic:'Globe',mercator:'Mercator'})[p]
+   label(state)
+   app=createMapEngine(host.firstChild,host,state,{onToast(){},onState:label,onInspect(name){info.textContent=name},onCoords(){}})
+   info.textContent='Ready'
+ }
+ start()
+ change.onclick=()=>app.set({projection:options[(options.indexOf(app.state.projection)+1)%3]})
+ restart.onclick=start
+}
+</script></html>
