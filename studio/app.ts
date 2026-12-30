@@ -34,7 +34,7 @@ let map: NewMap, atlas: Atlas | undefined, context: Parameters<typeof renderStil
 const remote = (name: string) => () => fetch('data/' + name + '.json').then(r => { if (!r.ok) throw Error(); return r.json(); });
 function mountMap() {
   map = createMap(get('map'), {
-    document: store.get(), editable: !viewing, card: viewing, wheel: framed ? 'ctrl' : true,
+    document: store.get(), editable: !viewing, card: viewing, wheel: framed ? 'ctrl' : true, touch: framed ? 'page' : 'map',
     ...(online ? {
       detail: async () => { const raw = await remote('countries-50m')(); atlas = readAtlas(raw); return raw; },
       context: async () => context = await remote('context-cities')(),

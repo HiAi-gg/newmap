@@ -34,5 +34,5 @@ if __name__ == "__main__":
     # Everything needed to host the viewer and SDK from one folder.
     with tarfile.open("newmap-selfhost.tgz", "w:gz") as archive:
         for path in [Path("LICENSE"), Path("NOTICE"), *sorted(Path("dist").rglob("*"))]:
-            if path.is_file() and path.name != "offline.html" and not path.name.endswith(".d.ts") and path.name != "SHA256SUMS":
+            if path.is_file() and path.name not in {"offline.html", "native.mjs", "react-native.mjs"} and not path.name.endswith(".d.ts") and path.name != "SHA256SUMS":
                 archive.add(path, "newmap/" + (path.name if path.name in {"LICENSE", "NOTICE"} else str(path.relative_to("dist"))))

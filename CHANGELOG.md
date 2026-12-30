@@ -1,5 +1,16 @@
 # NewMap releases
 
+## 1.9.0
+
+For phones: native apps and mobile pages.
+
+- **React Native and Expo.** `@hiai-gg/newmap/react-native` has `NewMapView`, the same map drawn with Skia: globe, flat map, pins, prices, groups, heat, routes and playback. It works offline. Street detail uses MapLibre React Native and is optional.
+- **Helpers without a screen.** `@hiai-gg/newmap/native` has map documents, links, distances, routing, search and street layers for widgets, background tasks and tests. It contains no map data.
+- **Faster drawing.** Country outlines are prepared once. A moving map takes 2 to 3 times less time per picture.
+- **Phone gestures on the web.** A quick drag glides on, and a double tap zooms in.
+- **Maps inside a page.** `touch: "page"` leaves one finger to the page and moves the map with two. Embedded maps now do this, so they no longer trap scrolling.
+- Map buttons are 44 pixels on touch screens.
+
 ## 1.8.0
 
 For listings, shops, hotels and other catalogs.

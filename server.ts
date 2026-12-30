@@ -141,8 +141,9 @@ export async function api(req: Request, base: string, records=emptyArchive) {
   }
 }
 if (import.meta.main) {
-  async function bundle(name: string) {
+  async function bundle(name: string, external: string[] = []) {
     const build = await Bun.build({
+      external,
       entrypoints: [import.meta.dir + "/" + name + ".ts"],
       target: "browser",
       minify: true,
@@ -202,8 +203,8 @@ if (import.meta.main) {
     if (!offline.includes('id="offline-cities"')) throw Error("Missing offline index");
     await Bun.write("dist/offline.html", offline);
     await Bun.write("dist/newmap.mjs", sdk);
-    for (const [file,entry] of [["map","map"],["core","core"],["engine","engine"],["personal","engine/personal"]]) {
-      await Bun.write("dist/"+file+".mjs", "/*"+licenses.replaceAll("*/","* /")+"*/\n"+await bundle(entry));
+    for (const [file,entry] of [["map","map"],["core","core"],["engine","engine"],["personal","engine/personal"],["native","native"],["react-native","react-native"]]) {
+      await Bun.write("dist/"+file+".mjs", "/*"+licenses.replaceAll("*/","* /")+"*/\n"+await bundle(entry, ["react","react-native","@shopify/react-native-skia"]));
     }
     for (const [name, path] of Object.entries(assets)) await Bun.write("dist/" + name, Bun.file(path));
     await Bun.write("dist/unified.html", Bun.file(import.meta.dir + "/examples/unified.html"));

@@ -659,3 +659,5 @@ processed by Our World in Data, CC BY 4.0
 
 brand/word.json: outlines of "NewMap" drawn from Inter ExtraBold, Copyright The
 Inter Project Authors, SIL Open Font License 1.1.
+
+native.mjs and react-native.mjs contain fflate, MIT License, Copyright (c) 2023 Arjun Barrett.

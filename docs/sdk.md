@@ -152,6 +152,57 @@ const streets = openFreeMap(load)
 
 Set `worker: { format: 'es' }` in the Vite config. Without the worker the street map never finishes loading and NewMap returns to its overview.
 
+## Phones and tablets
+
+On a page, a map moves with one finger, zooms with two or with a double tap, and glides after a quick drag. For a map inside a long page, use `touch: 'page'`: one finger scrolls the page and two fingers move the map.
+
+### React Native and Expo
+
+```sh
+npx expo install @shopify/react-native-skia
+```
+
+```tsx
+import { NewMapView } from '@hiai-gg/newmap/react-native'
+
+<NewMapView document={trip} theme="auto" selected={id} onSelect={setId} style={{ flex: 1 }} />
+```
+
+The component draws the bundled world map, so it works offline and needs no key. Keep `document` and other objects outside the render function or in `useMemo`.
+
+| Prop | Meaning |
+| --- | --- |
+| `document`, `theme`, `palette` | The map, `light`, `dark` or `auto`, and own colors |
+| `selected`, `onSelect`, `onPoint` | Selected place, a tapped place, a tapped empty point |
+| `onView`, `onBounds`, `onPlay`, `onStreets` | Camera, visible area, playback and street status |
+| `padding` | Space under your own panels, for example a bottom sheet |
+| `spin` | Turn an untouched globe slowly. Off for people who reduce motion |
+| `active` | Set false while another screen covers the map. It then does no work |
+| `detail`, `context`, `towns` | Finer borders, labels and towns, or functions that load them |
+| `streets`, `confirmStreets` | Optional street provider and your question before its first request |
+
+Close to a country, show finer borders and city names. Both files are in the package and work offline:
+
+```tsx
+const detail = async () => (await import('@hiai-gg/newmap/data/countries-50m.json')).default
+const context = async () => (await import('@hiai-gg/newmap/data/context-cities.json')).default
+```
+
+A ref gives `fit`, `focus`, `flyTo`, `zoomBy`, `getView`, `setProjection`, `streets`, `world`, `play`, `pause`, `seek` and `reset`.
+
+For streets, install `@maplibre/maplibre-react-native` 11 or later and pass it in:
+
+```tsx
+import * as MapLibre from '@maplibre/maplibre-react-native'
+import { openFreeStreets } from '@hiai-gg/newmap/react-native'
+
+const streets = openFreeStreets(MapLibre)
+```
+
+`openFreeStreets` uses OpenFreeMap without a key. That host then sees the viewed area and the IP address. For your own provider pass `{ maplibre, style, attribution }`.
+
+`@hiai-gg/newmap/native` has only the helpers, without the component, Skia or map data: `readLink`, `writeLink`, `validate`, `geodesicDistanceKm`, `clusterPins`, `osrm`, `createSearch`, `streetScene` and others. A complete screen is in `examples/react-native/App.tsx`.
+
 ## Projection engine
 
 Download [demo.html](https://github.com/HiAi-gg/newmap/releases/latest/download/demo.html)

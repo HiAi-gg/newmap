@@ -7,6 +7,7 @@ import type { Frame, OverviewRenderer, Target } from './controller';
 import { ICONS, TRAVEL, type TravelIcon } from './icons';
 import { HEAT, inkOn, type MapPalette } from './palette';
 import { flightArc } from './routing';
+import { GRID, lens, shapeFor } from './shapes';
 import type { Point } from '../layers';
 
 export interface Scene {
@@ -66,26 +67,67 @@ export function valueScale(values: Record<string, number>, mode: 'light' | 'dark
   return { min, max, ramp, color: (v: number) => ramp[Math.min(ramp.length - 1, Math.floor((max === min ? 1 : (v - min) / (max - min)) * ramp.length))] };
 }
 
-const glyphs = new Map<string, Path2D>();
-const glyph = (name: keyof typeof ICONS) => {
-  let path = glyphs.get(name);
-  if (!path) glyphs.set(name, path = new Path2D(ICONS[name]));
-  return path;
-};
+/** What a drawing surface adds to the canvas commands. The browser is the default. React Native brings its own. */
+export interface Surface {
+  /** An icon outline from SVG path data. */
+  glyph(data: string): Path2D;
+  /** Blurred spots, coloured by how much they add up. strength is 0 to 1 per spot. */
+  heat(ctx: CanvasRenderingContext2D, spots: { x: number; y: number; strength: number }[], radius: number, width: number, height: number, colors: string[]): void;
+  /** Use prepared outlines in still frames too. For devices with a slow script engine. */
+  lean?: boolean;
+}
 const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 type Box = [number, number, number, number];
 const TEXT_FONT = '700 12px ' + FONT;
 /** Half the width of a pin with text, or 0 for a round pin. */
-function textHalf(ctx: CanvasRenderingContext2D, marker: Marker) {
+export function textHalf(ctx: CanvasRenderingContext2D, marker: Pick<Marker, 'text'>) {
   if (!marker.text) return 0;
   ctx.font = TEXT_FONT;
   return Math.max(14, ctx.measureText(marker.text).width / 2 + 9);
 }
+/** Draw one pin. Returns the radius of a round pin, or 0 for a pin with text. */
+export function paintTraveler(ctx: CanvasRenderingContext2D, surface: Surface, t: { x: number; y: number; dx: number; dy: number; icon: TravelIcon; picture?: HTMLImageElement; palette: MapPalette }) {
+  const { picture, icon, palette: p } = t, dot = icon === 'dot' && !picture, r = dot ? 9 : 18;
+  ctx.save(); ctx.shadowColor = 'rgba(8,20,30,.45)'; ctx.shadowBlur = 9; ctx.shadowOffsetY = 2;
+  ctx.beginPath(); ctx.arc(t.x, t.y, r, 0, 7); ctx.fillStyle = dot ? p.arcEnd : '#fff'; ctx.fill(); ctx.restore();
+  ctx.strokeStyle = dot ? '#fff' : p.arcEnd; ctx.lineWidth = 3; ctx.stroke();
+  if (dot) return;
+  ctx.save(); ctx.translate(t.x, t.y);
+  if (picture?.complete && picture.naturalWidth) {
+    ctx.beginPath(); ctx.arc(0, 0, r - 1.5, 0, 7); ctx.clip();
+    const k = 2 * (r - 1.5) / Math.max(picture.naturalWidth, picture.naturalHeight), w = picture.naturalWidth * k, h = picture.naturalHeight * k;
+    ctx.drawImage(picture, -w / 2, -h / 2, w, h);
+  } else {
+    if (icon === 'plane') ctx.rotate(Math.atan2(t.dx, -t.dy)); else if (t.dx < 0 && (icon === 'walk' || icon === 'bike')) ctx.scale(-1, 1);
+    ctx.scale(1.04, 1.04); ctx.translate(-12, -12); ctx.fillStyle = travelInk(p); ctx.fill(surface.glyph(TRAVEL[icon]), 'evenodd');
+  }
+  ctx.restore();
+}
+export function paintPin(ctx: CanvasRenderingContext2D, surface: Surface, pin: { x: number; y: number; marker: Pick<Marker, 'text' | 'icon' | 'color'>; active: boolean; number?: number; accent?: string; palette: MapPalette }) {
+  const { x, y, marker, active, number, accent, palette: p } = pin, half = textHalf(ctx, marker);
+  const raised = () => { ctx.shadowColor = 'rgba(8,20,30,.35)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2; };
+  if (half) {
+    const fill = active && !marker.color ? p.pinSelected : marker.color ?? accent ?? p.pinCity, k = active ? 2 : 0;
+    ctx.save(); raised();
+    ctx.beginPath(); ctx.roundRect(x - half - k, y - 14 - k, 2 * (half + k), 28 + 2 * k, 14 + k); ctx.fillStyle = fill; ctx.fill(); ctx.restore();
+    ctx.strokeStyle = active ? p.pinSelected : p.pinStroke; ctx.lineWidth = active ? 3 : 2; ctx.stroke();
+    ctx.fillStyle = inkOn(fill); ctx.font = TEXT_FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(marker.text!, x, y + .5);
+    return 0;
+  }
+  const big = number !== undefined || !!marker.icon, r = (big ? 13 : 7) + (active ? 2 : 0), fill = marker.color ?? accent ?? p.pinCity;
+  if (active) { ctx.beginPath(); ctx.arc(x, y, r + 6, 0, 7); ctx.fillStyle = p.pinSelected + '45'; ctx.fill(); }
+  ctx.save(); raised();
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = fill; ctx.fill(); ctx.restore();
+  ctx.strokeStyle = active ? p.pinSelected : p.pinStroke; ctx.lineWidth = active ? 3 : 2; ctx.stroke();
+  ctx.fillStyle = inkOn(fill);
+  if (marker.icon) { ctx.save(); ctx.translate(x - 8, y - 8); ctx.scale(2 / 3, 2 / 3); ctx.fill(surface.glyph(ICONS[marker.icon]), 'evenodd'); ctx.restore(); }
+  else if (number !== undefined) { ctx.font = TEXT_FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(number), x, y + .5); }
+  return r;
+}
 type Placed = { half?: number; marker: Marker; x: number; y: number; id: string };
 
-export function atlasOverview(scene: () => Scene): OverviewRenderer {
+export function atlasOverview(scene: () => Scene, surface: Surface = browserSurface()): OverviewRenderer {
   let groups: { anchor: Placed; members: Placed[] }[] = [];
-  let heat: { canvas: HTMLCanvasElement; lut: Uint8ClampedArray; colors: string } | undefined;
   const modeOf = (f: Frame) => f.mode === 'globe' ? 'orthographic' as const : 'equalEarth' as const;
   const project = (f: Frame) => passportProjection(modeOf(f), f.width, f.height, f.view).precision(f.moving ? .8 : .4);
 
@@ -120,7 +162,10 @@ export function atlasOverview(scene: () => Scene): OverviewRenderer {
       } else { ctx.fillStyle = p.ocean; ctx.fill(); }
     } else { ctx.fillStyle = p.ocean; ctx.fillRect(0, 0, width, height); }
 
-    if (scale < 12) { ctx.beginPath(); path(geoGraticule10()); ctx.strokeStyle = p.graticule; ctx.lineWidth = .7; ctx.stroke(); }
+    // Prepared outlines keep a moving map smooth. A still one gets the exact curves.
+    const quick = f.moving || surface.lean ? lens(projection, globe, f.view) : undefined;
+    const outline = (q: Piece) => { if (!quick?.(ctx, shapeFor(q, () => q.geometry.coordinates))) path(q.geometry); };
+    if (scale < 12) { ctx.beginPath(); if (quick) for (const l of GRID()) quick(ctx, l, false); else path(geoGraticule10()); ctx.strokeStyle = p.graticule; ctx.lineWidth = .7; ctx.stroke(); }
 
     const values = spec.values ?? {}, codes = Object.keys(values), regional = codes.some(c => c.startsWith('PT-'));
     const ramp = codes.length ? valueScale(values, p.mode) : undefined;
@@ -138,7 +183,7 @@ export function atlasOverview(scene: () => Scene): OverviewRenderer {
       }
       for (const [fill, batch] of batches) {
         ctx.beginPath();
-        for (const q of batch) path(q.geometry);
+        for (const q of batch) outline(q);
         ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = stroke; ctx.lineWidth = weight; ctx.stroke();
       }
     };
@@ -246,24 +291,8 @@ export function atlasOverview(scene: () => Scene): OverviewRenderer {
         ctx.fillText(String(members.length), x, y + .5);
         continue;
       }
-      const half = textHalf(ctx, marker);
-      if (half) {
-        const fill = active && !marker.color ? p.pinSelected : marker.color ?? spec.accent ?? p.pinCity, k = active ? 2 : 0;
-        ctx.save(); ctx.shadowColor = 'rgba(8,20,30,.35)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
-        ctx.beginPath(); ctx.roundRect(x - half - k, y - 14 - k, 2 * (half + k), 28 + 2 * k, 14 + k); ctx.fillStyle = fill; ctx.fill(); ctx.restore();
-        ctx.strokeStyle = active ? p.pinSelected : p.pinStroke; ctx.lineWidth = active ? 3 : 2; ctx.stroke();
-        ctx.fillStyle = inkOn(fill); ctx.font = TEXT_FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(marker.text!, x, y + .5);
-        continue;
-      }
-      const number = order.get(marker.id), big = number !== undefined || !!marker.icon;
-      const r = (big ? 13 : 7) + (active ? 2 : 0), fill = marker.color ?? spec.accent ?? p.pinCity;
-      if (active) { ctx.beginPath(); ctx.arc(x, y, r + 6, 0, 7); ctx.fillStyle = p.pinSelected + '45'; ctx.fill(); }
-      ctx.save(); ctx.shadowColor = 'rgba(8,20,30,.35)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
-      ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = fill; ctx.fill(); ctx.restore();
-      ctx.strokeStyle = active ? p.pinSelected : p.pinStroke; ctx.lineWidth = active ? 3 : 2; ctx.stroke();
-      ctx.fillStyle = inkOn(fill);
-      if (marker.icon) { ctx.save(); ctx.translate(x - 8, y - 8); ctx.scale(2 / 3, 2 / 3); ctx.fill(glyph(marker.icon), 'evenodd'); ctx.restore(); }
-      else if (number !== undefined) { ctx.font = '700 12px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(number), x, y + .5); }
+      const r = paintPin(ctx, surface, { x, y, marker, active, number: order.get(marker.id), accent: spec.accent, palette: p });
+      if (!r) continue;
       if (spec.labels === false && !active) continue;
       const text = marker.label.length > 34 ? marker.label.slice(0, 33) + '…' : marker.label;
       ctx.font = '600 13px ' + FONT;
@@ -277,26 +306,11 @@ export function atlasOverview(scene: () => Scene): OverviewRenderer {
     if (s.traveler) {
       const at = projectedPoint(projection, mode, f.view, ...s.traveler.point);
       if (at) {
-        const { icon, picture, bearing, point: [lng, lat] } = s.traveler, dot = icon === 'dot' && !picture, r = dot ? 9 : 18;
-        ctx.save(); ctx.shadowColor = 'rgba(8,20,30,.45)'; ctx.shadowBlur = 9; ctx.shadowOffsetY = 2;
-        ctx.beginPath(); ctx.arc(at.x, at.y, r, 0, 7); ctx.fillStyle = dot ? p.arcEnd : '#fff'; ctx.fill(); ctx.restore();
-        ctx.strokeStyle = dot ? '#fff' : p.arcEnd; ctx.lineWidth = 3; ctx.stroke();
-        if (!dot) {
-          ctx.save(); ctx.translate(at.x, at.y);
-          if (picture?.complete && picture.naturalWidth) {
-            ctx.beginPath(); ctx.arc(0, 0, r - 1.5, 0, 7); ctx.clip();
-            const k = 2 * (r - 1.5) / Math.max(picture.naturalWidth, picture.naturalHeight), w = picture.naturalWidth * k, h = picture.naturalHeight * k;
-            ctx.drawImage(picture, -w / 2, -h / 2, w, h);
-          } else {
-            // A short step along the bearing gives the heading on this projection.
-            const b = bearing * Math.PI / 180, step = .01;
-            const next = projectedPoint(projection, mode, f.view, lng + step * Math.sin(b) / Math.max(.05, Math.cos(lat * Math.PI / 180)), lat + step * Math.cos(b));
-            const dx = next ? next.x - at.x : 0, dy = next ? next.y - at.y : -1;
-            if (icon === 'plane') ctx.rotate(Math.atan2(dx, -dy)); else if (dx < 0 && (icon === 'walk' || icon === 'bike')) ctx.scale(-1, 1);
-            ctx.scale(1.04, 1.04); ctx.translate(-12, -12); ctx.fillStyle = travelInk(p); ctx.fill(new Path2D(TRAVEL[icon]), 'evenodd');
-          }
-          ctx.restore();
-        }
+        const { icon, picture, bearing, point: [lng, lat] } = s.traveler;
+        // A short step along the bearing gives the heading on this projection.
+        const b = bearing * Math.PI / 180, step = .01;
+        const next = projectedPoint(projection, mode, f.view, lng + step * Math.sin(b) / Math.max(.05, Math.cos(lat * Math.PI / 180)), lat + step * Math.cos(b));
+        paintTraveler(ctx, surface, { ...at, dx: next ? next.x - at.x : 0, dy: next ? next.y - at.y : -1, icon, picture, palette: p });
       }
     }
   }
@@ -350,35 +364,12 @@ export function atlasOverview(scene: () => Scene): OverviewRenderer {
   }
 
   function heatmap(ctx: CanvasRenderingContext2D, points: Placed[], width: number, height: number, colors: string[]) {
-    if (heat?.colors !== colors.join()) {
-      const strip = document.createElement('canvas'); strip.width = 256; strip.height = 1;
-      const c = strip.getContext('2d')!, g = c.createLinearGradient(0, 0, 256, 0);
-      colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
-      c.fillStyle = g; c.fillRect(0, 0, 256, 1);
-      heat = { colors: colors.join(), canvas: document.createElement('canvas'), lut: c.getImageData(0, 0, 256, 1).data };
-    }
-    // Half resolution is enough for a blurred field.
-    const { canvas, lut } = heat!, w = Math.ceil(width / 2), h = Math.ceil(height / 2), r = Math.max(20, Math.min(46, width / 22));
-    canvas.width = w; canvas.height = h;
-    const c = canvas.getContext('2d', { willReadFrequently: true })!;
+    const r = Math.max(40, Math.min(92, width / 11));
     // Scale by the busiest cell so 20 and 2,000 points both show their structure.
     const weigh = heatWeights(points.map(q => q.marker)), cells = new Map<string, number>();
-    points.forEach(({ x, y }, i) => { const k = Math.floor(x / 2 / r) + ':' + Math.floor(y / 2 / r); cells.set(k, (cells.get(k) ?? 0) + weigh[i]); });
+    points.forEach(({ x, y }, i) => { const k = Math.floor(x / r) + ':' + Math.floor(y / r); cells.set(k, (cells.get(k) ?? 0) + weigh[i]); });
     const strength = Math.max(.02, Math.min(.55, 1.1 / Math.max(.001, ...cells.values())));
-    points.forEach(({ x, y }, i) => {
-      if (!weigh[i]) return;
-      const g = c.createRadialGradient(x / 2, y / 2, 0, x / 2, y / 2, r);
-      g.addColorStop(0, `rgba(0,0,0,${strength * weigh[i]})`); g.addColorStop(1, 'rgba(0,0,0,0)');
-      c.fillStyle = g; c.fillRect(x / 2 - r, y / 2 - r, r * 2, r * 2);
-    });
-    const image = c.getImageData(0, 0, w, h), d = image.data;
-    for (let i = 3; i < d.length; i += 4) {
-      const a = d[i];
-      if (!a) continue;
-      d[i - 3] = lut[a * 4]; d[i - 2] = lut[a * 4 + 1]; d[i - 1] = lut[a * 4 + 2]; d[i] = Math.min(215, a * 2.2);
-    }
-    c.putImageData(image, 0, 0);
-    ctx.drawImage(canvas, 0, 0, width, height);
+    surface.heat(ctx, points.map(({ x, y }, i) => ({ x, y, strength: strength * weigh[i] })).filter(q => q.strength), r, width, height, colors);
   }
 
   return {
@@ -402,6 +393,44 @@ export function atlasOverview(scene: () => Scene): OverviewRenderer {
       const area = point && pieceAt(codes.some(c => c.startsWith('PT-')) ? districtPieces() : (atlas ?? coarseAtlas()).pieces, [point.lng, point.lat]);
       const value = area && spec.values![area.id];
       return area && point ? { id: area.id, kind: 'area', ...point, name: area.name + ' · ' + (value ?? 'no data') } : undefined;
+    },
+  };
+}
+
+function browserSurface(): Surface {
+  const glyphs = new Map<string, Path2D>();
+  let field: { canvas: HTMLCanvasElement; lut: Uint8ClampedArray; colors: string } | undefined;
+  return {
+    glyph(data) {
+      let path = glyphs.get(data);
+      if (!path) glyphs.set(data, path = new Path2D(data));
+      return path;
+    },
+    heat(ctx, spots, radius, width, height, colors) {
+      if (field?.colors !== colors.join()) {
+        const strip = document.createElement('canvas'); strip.width = 256; strip.height = 1;
+        const c = strip.getContext('2d')!, g = c.createLinearGradient(0, 0, 256, 0);
+        colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
+        c.fillStyle = g; c.fillRect(0, 0, 256, 1);
+        field = { colors: colors.join(), canvas: document.createElement('canvas'), lut: c.getImageData(0, 0, 256, 1).data };
+      }
+      // Half resolution is enough for a blurred field.
+      const { canvas, lut } = field!, w = Math.ceil(width / 2), h = Math.ceil(height / 2), r = radius / 2;
+      canvas.width = w; canvas.height = h;
+      const c = canvas.getContext('2d', { willReadFrequently: true })!;
+      for (const { x, y, strength } of spots) {
+        const g = c.createRadialGradient(x / 2, y / 2, 0, x / 2, y / 2, r);
+        g.addColorStop(0, `rgba(0,0,0,${strength})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+        c.fillStyle = g; c.fillRect(x / 2 - r, y / 2 - r, r * 2, r * 2);
+      }
+      const image = c.getImageData(0, 0, w, h), d = image.data;
+      for (let i = 3; i < d.length; i += 4) {
+        const a = d[i];
+        if (!a) continue;
+        d[i - 3] = lut[a * 4]; d[i - 2] = lut[a * 4 + 1]; d[i - 1] = lut[a * 4 + 2]; d[i] = Math.min(215, a * 2.2);
+      }
+      c.putImageData(image, 0, 0);
+      ctx.drawImage(canvas, 0, 0, width, height);
     },
   };
 }

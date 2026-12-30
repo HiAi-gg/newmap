@@ -8,8 +8,21 @@
     "resolveJsonModule": true,
     "declaration": true,
     "outDir": "dist",
-    "types": ["bun"],
-    "lib": ["es2022", "dom", "dom.iterable"]
+    "types": [
+      "bun"
+    ],
+    "lib": [
+      "es2022",
+      "dom",
+      "dom.iterable"
+    ]
   },
-  "include": ["*.ts", "engine/*.ts", "map/*.ts", "studio/*.ts", "learn/*.ts"]
+  "include": [
+    "*.ts",
+    "engine/*.ts",
+    "map/*.ts",
+    "native/*.ts",
+    "studio/*.ts",
+    "learn/*.ts"
+  ]
 }

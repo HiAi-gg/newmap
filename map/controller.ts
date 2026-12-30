@@ -55,6 +55,10 @@ export interface ControllerOptions {
   /** 'anchor' keeps the grabbed place under the pointer. 'spin' rotates by a fixed angle per pixel. */
   drag?: 'anchor' | 'spin';
   pinch?: boolean;
+  /** 'page' leaves one finger to the page behind the map, so an embedded map never traps scrolling. Two fingers move and zoom it. */
+  touch?: 'map' | 'page';
+  /** Someone used one finger on a map that waits for two. */
+  onOneFinger?: () => void;
   wheel?: boolean | 'ctrl';
   hover?: boolean;
   canvasClass?: string; globeClass?: string; streetClass?: string;
@@ -88,7 +92,7 @@ export function createMapController(host: HTMLElement, options: ControllerOption
   canvas.style.cssText = 'position:absolute;inset:0;display:block;width:100%;height:100%;z-index:2;';
   streetHost.style.display = globeHost.style.display = 'none';
   const interactive = options.interactive !== false;
-  if (interactive) { canvas.tabIndex = 0; canvas.setAttribute('role', 'application'); canvas.style.touchAction = 'none'; }
+  if (interactive) { canvas.tabIndex = 0; canvas.setAttribute('role', 'application'); canvas.style.touchAction = options.touch === 'page' ? 'pan-x pan-y' : 'none'; }
   else canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', options.label ?? 'Map');
   host.append(globeHost, canvas, streetHost);
@@ -111,6 +115,8 @@ export function createMapController(host: HTMLElement, options: ControllerOption
   const touches = new Map<number, { x: number; y: number }>();
   let pinching = false, spread = 0, pointer: number | undefined, moved = false, grabbed: Target | undefined;
   let last = { x: 0, y: 0 }, first = { x: 0, y: 0 };
+  const page = options.touch === 'page';
+  let trail: { x: number; y: number; time: number }[] = [], tapped = { x: 0, y: 0, time: -1e4 }, tapTimer: ReturnType<typeof setTimeout> | undefined;
 
   const canGlobe = () => !!options.globe && state.webgl && state.mode === 'globe' && !suspended;
   const allowed = () => !!options.streets && (options.allowStreets?.() ?? true);
@@ -319,7 +325,7 @@ export function createMapController(host: HTMLElement, options: ControllerOption
       if (state.dragging || pinching) return;
       canvas.setPointerCapture(e.pointerId);
     }
-    pointer = e.pointerId; moved = false;
+    pointer = e.pointerId; moved = false; trail = [];
     first = last = { x: e.clientX, y: e.clientY };
     const target = options.draggable && !picking ? targetAt(e.clientX, e.clientY) : undefined;
     grabbed = target && options.draggable!(target) ? target : undefined;
@@ -344,18 +350,28 @@ export function createMapController(host: HTMLElement, options: ControllerOption
     }
     if (pointer !== e.pointerId) return;
     if (!moved && Math.hypot(e.clientX - first.x, e.clientY - first.y) <= (grabbed ? 4 : 10)) return;
+    if (!moved && page && !grabbed && e.pointerType === 'touch') options.onOneFinger?.();
     moved = true;
     if (grabbed) {
       const point = locate(e.clientX, e.clientY);
       if (point) options.onMove?.(grabbed, point, false);
-    } else if (options.drag === 'spin') {
+    } else if (page && e.pointerType === 'touch') {
+      // The page scrolls instead.
+    } else {
+      if (e.pointerType === 'touch') { trail.push({ x: e.clientX, y: e.clientY, time: e.timeStamp }); if (trail.length > 6) trail.shift(); }
+      pan(last, { x: e.clientX, y: e.clientY });
+    }
+    last = { x: e.clientX, y: e.clientY };
+  }
+  function pan(a: { x: number; y: number }, b: { x: number; y: number }) {
+    if (options.drag === 'spin') {
       const scale = Math.max(1, state.view.scale), globeMode = state.mode === 'globe';
       setView({
-        rotLng: state.view.rotLng - (e.clientX - last.x) * (globeMode ? .35 : .45) / scale,
-        ...(globeMode || state.view.centerFlat ? { rotLat: Math.max(-66, Math.min(66, state.view.rotLat + (e.clientY - last.y) * .25 / scale)) } : {}),
+        rotLng: state.view.rotLng - (b.x - a.x) * (globeMode ? .35 : .45) / scale,
+        ...(globeMode || state.view.centerFlat ? { rotLat: Math.max(-66, Math.min(66, state.view.rotLat + (b.y - a.y) * .25 / scale)) } : {}),
       });
     } else {
-      const from = local(last.x, last.y), to = local(e.clientX, e.clientY);
+      const from = local(a.x, a.y), to = local(b.x, b.y);
       const next = anchoredZoom(state.view, state.view.scale, from, to, projection());
       // Grabbing empty space beside the globe still turns it.
       if (next.rotLng === state.view.rotLng && next.rotLat === state.view.rotLat) {
@@ -364,7 +380,27 @@ export function createMapController(host: HTMLElement, options: ControllerOption
       }
       setView(next);
     }
-    last = { x: e.clientX, y: e.clientY };
+  }
+  /** A quick drag with a finger glides on and slows down, like other maps on a phone. */
+  function glide(now: number) {
+    const a = trail[0], b = trail[trail.length - 1];
+    trail = [];
+    if (!a || !b || b.time <= a.time || now - b.time > 60 || reduced()) return;
+    const x = (b.x - a.x) / (b.time - a.time), y = (b.y - a.y) / (b.time - a.time), mode = state.mode, speed = Math.hypot(x, y);
+    if (speed < .15) return;
+    // A hard flick must not spin the globe around.
+    const reach = 320 * Math.min(1, 1.4 / speed);
+    const r = canvas.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    let begun: number | undefined, gone = 0;
+    const step = (time: number) => {
+      if (state.mode !== mode || suspended || destroyed) { stopZoom(); return; }
+      const t = time - (begun ??= time), way = reach * (1 - Math.exp(-t / 320)), d = way - gone;
+      gone = way;
+      pan({ x: cx, y: cy }, { x: cx + x * d, y: cy + y * d });
+      zoomFrame = t < 1300 ? requestAnimationFrame(step) : undefined;
+      if (zoomFrame === undefined) paint();
+    };
+    zoomFrame = requestAnimationFrame(step);
   }
   function release(e: PointerEvent) {
     if (!touches.delete(e.pointerId) || !pinching) return false;
@@ -390,13 +426,25 @@ export function createMapController(host: HTMLElement, options: ControllerOption
       options.onMove?.(held, point ?? held, true);
       return;
     }
-    if (moved || Math.hypot(e.clientX - first.x, e.clientY - first.y) > 10) return;
+    if (moved || Math.hypot(e.clientX - first.x, e.clientY - first.y) > 10) { if (moved) glide(e.timeStamp); return; }
     const target = picking ? undefined : targetAt(e.clientX, e.clientY);
     if (target?.kind === 'cluster') { changeZoom(1.8, undefined, undefined, target); return; }
     if (target) { options.onTarget?.(target); return; }
     const point = locate(e.clientX, e.clientY);
-    if (point) options.onPoint?.(point);
+    if (e.pointerType !== 'touch' || picking) { if (point) options.onPoint?.(point); return; }
+    clearTimeout(tapTimer);
+    if (e.timeStamp - tapped.time < 300 && Math.hypot(e.clientX - tapped.x, e.clientY - tapped.y) < 40) {
+      tapped.time = -1e4;
+      const at = local(e.clientX, e.clientY);
+      changeZoom(2, at);
+      return;
+    }
+    tapped = { x: e.clientX, y: e.clientY, time: e.timeStamp };
+    // A second tap may follow and mean zoom. An empty place answers only after that.
+    if (point) tapTimer = setTimeout(() => { if (!destroyed) options.onPoint?.(point); }, 300);
   }
+  // With two fingers on the map the page must hold still.
+  const hold = (e: TouchEvent) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); };
   function wheel(e: WheelEvent) {
     if (canStreets() || options.wheel === false || (options.wheel === 'ctrl' && !e.ctrlKey) || !e.deltaY) return;
     e.preventDefault();
@@ -420,6 +468,7 @@ export function createMapController(host: HTMLElement, options: ControllerOption
     canvas.addEventListener('pointerdown', down); canvas.addEventListener('pointermove', move);
     canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', cancel);
     canvas.addEventListener('lostpointercapture', cancel); canvas.addEventListener('pointerleave', leave);
+    if (page) canvas.addEventListener('touchmove', hold, { passive: false });
     canvas.addEventListener('wheel', wheel, { passive: false }); canvas.addEventListener('keydown', keydown);
   }
   // A dropped connection leaves the overview in place. Offer streets again once online.
@@ -449,7 +498,7 @@ export function createMapController(host: HTMLElement, options: ControllerOption
     zoomLimits: () => ({ min: minScale, max: maxScale }),
     destroy() {
       if (destroyed) return;
-      destroyed = true; stopZoom();
+      destroyed = true; stopZoom(); clearTimeout(tapTimer);
       if (frame !== undefined) cancelAnimationFrame(frame);
       observer.disconnect(); removeEventListener('online', online);
       globe?.dispose(); streets?.dispose();

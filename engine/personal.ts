@@ -12,9 +12,18 @@ const WORLD_WIDTH = geoEqualEarth().scale(1).translate([0, 0])([180, 0])![0] * 2
 /** Web maps stop here, where the Mercator world is a square. */
 const MERCATOR_EDGE = 85.0511;
 
+const fits = new Map<string, [number, [number, number]]>();
+
 export function passportProjection(mode: PassportProjection, width: number, height: number, view: GlobeView): GeoProjection {
   let projection: GeoProjection = mode === 'orthographic' ? geoOrthographic().clipAngle(90) : geoEqualEarth();
-  projection.fitExtent([[12, 12], [Math.max(13, width - 12), Math.max(13, height - 12)]], { type: 'Sphere' });
+  // Fitting walks the whole outline of the Earth. The answer depends only on the size, and one frame asks many times.
+  const key = mode + width + 'x' + height;
+  let fit = fits.get(key);
+  if (!fit) {
+    projection.fitExtent([[12, 12], [Math.max(13, width - 12), Math.max(13, height - 12)]], { type: 'Sphere' });
+    if (fits.size > 40) fits.clear();
+    fits.set(key, fit = [projection.scale(), projection.translate()]);
+  } else projection.scale(fit[0]).translate(fit[1]);
   if (mode === 'equalEarth' && view.flat === 'mercator') {
     // Same width as Equal Earth at the equator, so switching keeps the zoom.
     const wide = projection.scale() * WORLD_WIDTH, middle = projection.translate();

@@ -45,6 +45,8 @@ export interface StreetMapOptions extends StreetSource {
   /** How many markers count as crowded. Default 80. */
   clusterFrom?: number;
   draggable?: boolean;
+  /** Leave one finger to the page behind the map and show this text as the hint. */
+  twoFingers?: string;
   controls?: boolean;
   /** Set false only when the host shows the provider credit itself. */
   credit?: boolean;
@@ -103,6 +105,7 @@ export async function createStreetMap(opts: StreetMapOptions): Promise<StreetMap
     map = new gl.Map({
       container: opts.container, style: opts.style(theme), center: opts.center, zoom: opts.zoom,
       pitch: opts.pitch ?? 42, bearing: opts.pitch === 0 ? 0 : -12, attributionControl: opts.credit === false ? false : { compact: true },
+      ...(opts.twoFingers ? { cooperativeGestures: true, locale: { 'CooperativeGesturesHandler.MobileHelpText': opts.twoFingers } } : {}),
     });
   } catch { opts.onError?.(); return null; }
   if (opts.controls !== false) map.addControl(new gl.NavigationControl({ visualizePitch: true }), 'top-right');
@@ -410,40 +413,49 @@ export function unwrap(path: [number, number][]): [number, number][] {
   });
 }
 
+type StyleLayer = { id: string; type: string; source?: string; 'source-layer'?: string; paint?: object };
+/** Palette colours for one layer of an OpenMapTiles style. Works without a map, so apps can recolour the style file itself. */
+export function openMapTilesPaint(layer: StyleLayer, mode: MapThemeMode, p: MapPalette): Record<string, string> {
+  const id = layer.id.toLowerCase(), { type } = layer, out: Record<string, string> = {};
+  // Dark provider styles draw black roads and dim names. The palette keeps both readable.
+  if (mode === 'dark' && type === 'line' && /highway|road|street/.test(id) && !/area/.test(id)) out['line-color'] = /casing/.test(id) ? p.land : /motorway|major|trunk|primary/.test(id) ? p.roadMain : p.roadMinor;
+  else if (mode === 'dark' && type === 'line' && /boundary|border/.test(id)) out['line-color'] = p.border;
+  else if (mode === 'dark' && type === 'fill' && /residential|suburb/.test(id)) out['fill-color'] = p.buildingBase;
+  else if (mode === 'dark' && type === 'symbol') { out['text-color'] = p.labelText; out['text-halo-color'] = p.labelHalo; }
+  if (type === 'background') out['background-color'] = p.land;
+  else if (type === 'fill' && id.includes('water')) out['fill-color'] = p.ocean;
+  else if (type === 'fill' && /park|wood|grass|landcover/.test(id)) out['fill-color'] = p.park;
+  else if (type === 'fill' && id.includes('building')) { out['fill-color'] = p.buildingBase; out['fill-outline-color'] = p.buildingAccent; }
+  return out;
+}
+const buildings = (style: { layers: StyleLayer[]; sources?: object }) => style.layers.find(l => l['source-layer'] === 'building')?.source
+  ?? Object.keys(style.sources ?? {}).find(k => k.includes('openmaptiles') || k.includes('planet'));
+const extrusion = (id: string, source: string, p: MapPalette) => ({
+  id, source, 'source-layer': 'building', type: 'fill-extrusion' as const, minzoom: 13.5,
+  paint: {
+    'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 12], 0, p.buildingBase, 60, p.buildingAccent],
+    'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 13.5, 0, 14.5, ['coalesce', ['get', 'render_height'], 10]],
+    'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+    'fill-extrusion-opacity': .7,
+  },
+});
 /** Paint an OpenMapTiles based style with palette tokens and extrude buildings. */
 export function tintOpenMapTiles(map: any, mode: MapThemeMode, p: MapPalette, prefix = 'nm') {
   const style = map.getStyle();
   if (!style?.layers) return;
-  const set = (id: string, key: string, value: unknown) => { try { map.setPaintProperty(id, key, value); } catch { /* unsupported */ } };
-  let source: string | undefined, symbol: string | undefined;
-  for (const layer of style.layers as { id: string; type: string; source?: string; 'source-layer'?: string }[]) {
-    const id = layer.id.toLowerCase();
-    if (layer['source-layer'] === 'building') source ??= layer.source;
-    if (layer.type === 'symbol') symbol ??= layer.id;
-    // Dark provider styles draw black roads and dim names. The palette keeps both readable.
-    if (mode === 'dark' && layer.type === 'line' && /highway|road|street/.test(id) && !/area/.test(id)) set(layer.id, 'line-color', /casing/.test(id) ? p.land : /motorway|major|trunk|primary/.test(id) ? p.roadMain : p.roadMinor);
-    else if (mode === 'dark' && layer.type === 'line' && /boundary|border/.test(id)) set(layer.id, 'line-color', p.border);
-    else if (mode === 'dark' && layer.type === 'fill' && /residential|suburb/.test(id)) set(layer.id, 'fill-color', p.buildingBase);
-    else if (mode === 'dark' && layer.type === 'symbol') { set(layer.id, 'text-color', p.labelText); set(layer.id, 'text-halo-color', p.labelHalo); }
-    if (layer.type === 'background') set(layer.id, 'background-color', p.land);
-    else if (layer.type === 'fill' && id.includes('water')) set(layer.id, 'fill-color', p.ocean);
-    else if (layer.type === 'fill' && /park|wood|grass|landcover/.test(id)) set(layer.id, 'fill-color', p.park);
-    else if (layer.type === 'fill' && id.includes('building')) {
-      set(layer.id, 'fill-color', p.buildingBase); set(layer.id, 'fill-outline-color', p.buildingAccent);
-    }
+  for (const layer of style.layers as StyleLayer[]) for (const [key, value] of Object.entries(openMapTilesPaint(layer, mode, p))) {
+    try { map.setPaintProperty(layer.id, key, value); } catch { /* unsupported */ }
   }
-  if (!source) source = Object.keys(style.sources ?? {}).find(k => k.includes('openmaptiles') || k.includes('planet'));
-  const id = prefix + '-3d-buildings';
+  const source = buildings(style), id = prefix + '-3d-buildings';
   if (!source || map.getLayer(id)) return;
-  try {
-    map.addLayer({
-      id, source, 'source-layer': 'building', type: 'fill-extrusion', minzoom: 13.5,
-      paint: {
-        'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 12], 0, p.buildingBase, 60, p.buildingAccent],
-        'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 13.5, 0, 14.5, ['coalesce', ['get', 'render_height'], 10]],
-        'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-        'fill-extrusion-opacity': .7,
-      },
-    }, symbol);
-  } catch { /* Flat buildings remain. */ }
+  try { map.addLayer(extrusion(id, source, p), (style.layers as StyleLayer[]).find(l => l.type === 'symbol')?.id); } catch { /* Flat buildings remain. */ }
+}
+/** The same colours written into a style file, for map engines that load a finished style, such as MapLibre React Native. */
+export function streetStyle<T extends object>(style: T, mode: MapThemeMode, p: MapPalette = defaultPalette(mode), prefix = 'nm'): T {
+  const raw = style as { layers?: StyleLayer[]; sources?: object };
+  if (!Array.isArray(raw.layers)) return style;
+  const layers: StyleLayer[] = raw.layers.map(l => { const paint = openMapTilesPaint(l, mode, p); return Object.keys(paint).length ? { ...l, paint: { ...l.paint, ...paint } } : l; });
+  const source = buildings({ layers, sources: raw.sources }), id = prefix + '-3d-buildings', at = layers.findIndex(l => l.type === 'symbol');
+  if (source && !layers.some(l => l.id === id)) layers.splice(at < 0 ? layers.length : at, 0, extrusion(id, source, p));
+  return { ...style, layers };
 }

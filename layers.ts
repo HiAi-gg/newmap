@@ -1,4 +1,5 @@
-import { dsvFormat, geoDistance } from "d3";
+import { dsvFormat } from "d3-dsv";
+import { geoDistance } from "d3-geo";
 import { isIcon } from "./map/icons";
 import { safeUrl, validate, type MapSpec, type Marker } from "./spec";
 export type Point = [number, number];

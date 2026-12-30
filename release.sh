@@ -9,7 +9,7 @@ bun run build
 python3 sdk.py
 bash examples/check.sh "$(mktemp -d)"
 out=release/$version; mkdir -p "$out"
-cp newmap-sdk.tgz newmap-selfhost.tgz dist/{newmap,map,core,engine,personal}.mjs dist/{index,learn,offline,embed,demo,unified}.html "$out/"
+cp newmap-sdk.tgz newmap-selfhost.tgz dist/{newmap,map,core,engine,personal,native,react-native}.mjs dist/{index,learn,offline,embed,demo,unified}.html "$out/"
 if [ -n "$previous" ]; then gh release download "$previous" -D "$out" --clobber -p airports.json -p regions.json -p 'newmap-atlas-*.tar'; fi
 (cd "$out" && rm -f SHA256SUMS && sha256sum * > SHA256SUMS)
 echo "gh release create v$version $out/* --title 'NewMap $version'"

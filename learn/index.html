@@ -54,6 +54,13 @@ await map.streets()</pre>
 <div class="tabs" role="tablist" aria-label="Framework"></div>
 <div class="code" id="framework"></div></section>
 
+<section id="mobile" data-doc="trip"><h2>Use it in a phone app</h2>
+<p>In React Native and Expo, <code>NewMapView</code> draws the same map with Skia. It works offline and needs no key.</p>
+<pre>import { NewMapView } from '@hiai-gg/newmap/react-native'
+
+&lt;NewMapView document={trip} theme="auto" onSelect={setId} style={{ flex: 1 }} /&gt;</pre>
+<p>Install <code>@shopify/react-native-skia</code> next to it. For a map inside a long web page, set <code>touch: 'page'</code>: one finger scrolls the page and two fingers move the map.</p>
+</section>
 <section id="events" data-doc="places"><h2>Respond to clicks and update the map</h2>
 <pre>const map = createMap(host, {
   document,

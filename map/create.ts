@@ -1,15 +1,16 @@
 import { geoDistance } from 'd3-geo';
 import { passportProjection, projectedPoint, unprojectPassport, type FlatProjection } from '../engine/personal';
-import { distanceKm, type Point } from '../layers';
+import type { Point } from '../layers';
 import { draft, type MapSpec } from '../spec';
 import { coarseAtlas, pieceAt, readAtlas, type Atlas } from './atlas';
 import { createMapController, type ControllerState, type GlobeLayer } from './controller';
-import { isTravelIcon, TRAVEL_BY_MODE, type TravelIcon } from './icons';
+import { extent, fitView, timelineOf, viewBounds } from './frame';
+import { isTravelIcon, type TravelIcon } from './icons';
 import { atlasOverview, numbered, routePath, routesOf, travelInk, valueScale, visibleMarkers, type Scene } from './overview';
 import { palette, type MapPalette, type MapThemeMode } from './palette';
-import { track } from './routing';
 import { createStreetMap, type MapBounds, type StreetArea, type StreetLine, type StreetMapHandle, type StreetSource } from './streets';
 
+export { extent, fitView };
 export interface MapView { projection: 'flat' | 'globe'; center: Point; zoom: number }
 export interface CreateMapOptions {
   document: MapSpec;
@@ -38,6 +39,8 @@ export interface CreateMapOptions {
   interactive?: boolean;
   editable?: boolean;
   wheel?: boolean | 'ctrl';
+  /** 'page' for a map inside a scrolling page: one finger scrolls the page, two fingers move the map. Default 'map'. */
+  touch?: 'map' | 'page';
   /** Space covered by host panels, in pixels. fit() keeps objects out of it. */
   padding?: { top?: number; right?: number; bottom?: number; left?: number };
   onSelect?: (id: string | null) => void;
@@ -61,46 +64,14 @@ const CSS = `.nm-map{position:relative;overflow:hidden;width:100%;height:100%;mi
 .nm-card{position:absolute;left:12px;top:12px;z-index:6;width:min(300px,calc(100% - 24px));max-height:calc(100% - 60px);overflow:auto;box-sizing:border-box;padding:14px 16px;border-radius:12px;background:var(--nm-paper);box-shadow:0 2px 6px #0b1c2a33,0 14px 34px #0b1c2a26;overflow-wrap:anywhere}.nm-card h3{margin:0 28px 2px 0;font-size:16px}.nm-card p{margin:6px 0 0;white-space:pre-line}.nm-card time{font-size:12px;opacity:.75}.nm-card a{color:var(--nm-accent);font-weight:600}.nm-card button{all:unset;position:absolute;right:6px;top:6px;width:34px;height:34px;text-align:center;line-height:34px;cursor:pointer;border-radius:8px}
 .nm-note{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:7;display:flex;gap:10px;align-items:center;max-width:calc(100% - 24px);box-sizing:border-box;padding:8px 14px;border-radius:10px;background:var(--nm-ink);color:var(--nm-paper);font-size:13px}.nm-note button{all:unset;cursor:pointer;font-weight:700;text-decoration:underline;white-space:nowrap;padding:4px}
 .nm-list{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0;padding:0}.nm-list:focus-within{z-index:8;width:auto;height:auto;max-height:60%;overflow:auto;clip-path:none;left:12px;bottom:12px;padding:10px 10px 10px 30px;background:var(--nm-paper);border-radius:10px}.nm-map [hidden]{display:none!important}
+.nm-two{position:absolute;inset:0;z-index:7;display:grid;place-items:center;padding:20px;text-align:center;font-size:17px;font-weight:600;color:#fff;background:#0b1c2a99;opacity:0;pointer-events:none;transition:opacity .25s}.nm-two.on{opacity:1}
+@media(pointer:coarse){.nm-ctl button{width:44px;height:44px}.nm-note button{padding:10px 6px;margin:-6px 0}}
 .nm-streets{transition:opacity .3s}@media(prefers-reduced-motion:reduce){.nm-streets{transition:none}}`;
 
 export const MESSAGES = {
   map: 'Interactive map. Drag to move, plus and minus to zoom.', zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Show everything', globe: 'Globe', streets: 'Street detail',
-  loading: 'Loading streets…', failed: 'Street detail is unavailable. Your map still works.', retry: 'Retry', close: 'Close',
+  loading: 'Loading streets…', failed: 'Street detail is unavailable. Your map still works.', retry: 'Retry', close: 'Close', twoFingers: 'Use two fingers to move the map',
 };
-
-/** Fit a set of coordinates, including routes across the date line. */
-export function fitView(points: Point[], width: number, height: number, mode: 'flat' | 'globe', pad = { top: 48, right: 48, bottom: 48, left: 48 }, limit = 90, flat?: FlatProjection) {
-  // An empty flat map on a tall screen would be a thin strip, so crop its sides.
-  if (!points.length) return { lng: 10, lat: mode === 'flat' ? 14 : 22, scale: mode === 'flat' ? Math.max(1, Math.min(2.1, height / width * 1.15)) : 1 };
-  const span = (list: number[]) => Math.max(...list) - Math.min(...list), mid = (list: number[]) => (Math.max(...list) + Math.min(...list)) / 2;
-  const plain = points.map(p => p[0]), wrapped = plain.map(x => x < 0 ? x + 360 : x);
-  const lngs = span(wrapped) < span(plain) ? wrapped : plain, lats = points.map(p => p[1]);
-  const view = { lng: (mid(lngs) + 540) % 360 - 180, lat: mid(lats), scale: 1 };
-  const projection = mode === 'globe' ? 'orthographic' as const : 'equalEarth' as const;
-  const w = Math.max(60, width - pad.left - pad.right), h = Math.max(60, height - pad.top - pad.bottom);
-  const box = (scale: number) => {
-    const frame = { rotLng: view.lng, rotLat: view.lat, scale, centerFlat: true, flat };
-    const project = passportProjection(projection, width, height, frame).clipExtent(null);
-    const at = points.map(p => mode === 'globe' && geoDistance([view.lng, view.lat], p) > 1.45 ? null : project(p)).filter(p => p !== null);
-    if (at.length < points.length) return null;
-    const xs = at.map(p => p[0]), ys = at.map(p => p[1]);
-    return { w: span(xs), h: span(ys), x: mid(xs), y: mid(ys), project };
-  };
-  let lo = .75, hi = limit;
-  for (let i = 0; i < 28; i++) {
-    const s = Math.sqrt(lo * hi), b = box(s);
-    if (b && b.w <= w && b.h <= h) lo = s; else hi = s;
-  }
-  // Move the centre so the box sits in the free area, not under a panel.
-  view.scale = lo;
-  for (let i = 0; i < 3; i++) {
-    const b = box(lo);
-    const center = b?.project.invert?.([width / 2 + b.x - (pad.left + w / 2), height / 2 + b.y - (pad.top + h / 2)]);
-    if (!center?.every(Number.isFinite) || Math.abs(center[1]) > 85) break;
-    [view.lng, view.lat] = center;
-  }
-  return view;
-}
 
 /** Draw a document once, for previews and thumbnails. */
 export function renderStill(canvas: HTMLCanvasElement, document: MapSpec, options: { width: number; height: number; theme?: MapThemeMode; atlas?: Atlas; context?: Scene['context']; ratio?: number }) {
@@ -115,22 +86,6 @@ export function renderStill(canvas: HTMLCanvasElement, document: MapSpec, option
     .draw(ctx, { width, height, mode, moving: false, view: { rotLng: view.lng, rotLat: view.lat, scale: view.scale, centerFlat: true, flat: spec.projection } });
 }
 
-/** Every coordinate that should stay visible. */
-export function extent(spec: MapSpec): Point[] {
-  const all: Point[] = [
-    ...visibleMarkers(spec).map(m => m.coordinates), ...(spec.lines ?? []).flat(), ...(spec.polygons ?? []).flat(2),
-    ...routesOf(spec).flatMap(r => r.path ?? []),
-  ];
-  const codes = Object.keys(spec.values ?? {});
-  if (!codes.length) return all;
-  if (codes.some(c => c.startsWith('PT-'))) return all.length ? all : codes.some(c => c === 'PT-20' || c === 'PT-30') ? [[-31.3, 32.4], [-6.2, 42.2]] : [[-9.6, 36.9], [-6.2, 42.2]];
-  // Frame the mainland of each valued country. Overseas parts would always force a world view.
-  const { labels, pieces } = coarseAtlas(), wanted = new Set(codes);
-  const main = labels.filter(l => wanted.has(l.id)).flatMap(l => pieceAt(pieces.filter(p => p.id === l.id), l.at) ?? []);
-  return [...all, ...main.flatMap(p => p.geometry.coordinates[0] as Point[])];
-}
-
-/** The unified NewMap 1.1 entry point. One document, one camera, any renderer. */
 export function createMap(host: HTMLElement, options: CreateMapOptions) {
   const doc = host.ownerDocument;
   let spec = draft(options.document), selected = '', destroyed = false;
@@ -151,20 +106,26 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
 
   const scene = (): Scene => ({ spec, palette: paints(mode()), selected, atlas, context, towns, traveler, reserved: covered() });
   let granted = false, held = false, frameStreets = false;
+  let hinted: ReturnType<typeof setTimeout> | undefined;
+  function hint() {
+    const box = root.querySelector<HTMLElement>('.nm-two') ?? el('div', 'nm-two');
+    box.textContent = say.twoFingers; box.setAttribute('aria-hidden', 'true'); box.classList.add('on');
+    clearTimeout(hinted); hinted = setTimeout(() => box.classList.remove('on'), 1300);
+  }
   const controller = createMapController(root, {
     overview: atlasOverview(scene),
     globe: options.globe,
     view: { flat: spec.projection, ...(spec.view ? { rotLng: spec.view.center[0], rotLat: spec.view.center[1], scale: spec.view.zoom } : {}) },
     mode: spec.view?.projection === 'globe' ? 'globe' : 'map',
     maxScale: 30000, streetScale: 70, maxHandoverZoom: 9, streetPitch: options.pitch ?? 40, streetExit: !options.keepStreets,
-    interactive: options.interactive, wheel: options.wheel,
+    interactive: options.interactive, wheel: options.wheel, touch: options.touch, onOneFinger: hint,
     label: (spec.title ? spec.title + '. ' : '') + say.map,
     draggable: target => !!options.editable && target.kind === 'marker',
     // Automatic detail starts only after the person agreed to the street provider.
     allowStreets: () => granted && !held,
     streets: options.streets && (request => createStreetMap({
       ...options.streets!, ...request, palette: options.palette ?? options.streets!.palette, controls: false, credit: false, cluster: spec.cluster !== false, clusterFrom: spec.clusterFrom,
-      theme: mode(), markers: streetMarkers(), draggable: options.editable,
+      theme: mode(), markers: streetMarkers(), draggable: options.editable, twoFingers: options.touch === 'page' && matchMedia('(pointer:coarse)').matches ? say.twoFingers : undefined,
       onClick: (lng, lat) => options.onPoint?.([lng, lat]),
       onMoveMarker: (id, lng, lat) => options.onMoveMarker?.(id, [lng, lat], true),
     })),
@@ -238,17 +199,8 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
   function getBounds(): MapBounds | null {
     const s = controller.state;
     if (s.mode === 'street' && controller.streets && s.streetReady) return controller.streets.getBounds();
-    const { width, height } = controller.frame(), kind = s.mode === 'globe' ? 'orthographic' as const : 'equalEarth' as const;
-    const wrap = (n: number) => n - 360 * Math.floor((n + 180) / 360);
-    let west = 0, east = 0, south = 90, north = -90;
-    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) {
-      const at = unprojectPassport(width * i / 8, height * j / 8, s.view, width, height, kind);
-      if (!at) { if (kind === 'orthographic') return null; continue; }
-      const d = wrap(at.lng - s.view.rotLng);
-      west = Math.min(west, d); east = Math.max(east, d); south = Math.min(south, at.lat); north = Math.max(north, at.lat);
-    }
-    if (south > north) return null;
-    return east - west > 350 ? [-180, south, 180, north] : [wrap(s.view.rotLng + west), south, wrap(s.view.rotLng + east), north];
+    const { width, height } = controller.frame();
+    return viewBounds(s.view, s.mode === 'globe', width, height);
   }
   function credits(state = controller.state) {
     const roads = [...new Set(routesOf(spec).map(r => r.attribution).filter(Boolean))];
@@ -384,22 +336,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
 
   // Playback
   let play: { frame: number; from: number; base: number } | undefined, progress = 0, stop = -1;
-  function timeline() {
-    const routes = routesOf(spec).map(r => ({ r, path: routePath(r, spec).path })).filter(x => x.path.length > 1);
-    const path = routes.flatMap(x => x.path);
-    let end = 0;
-    const legs = routes.map(x => ({ end: end += x.path.length, icon: x.r.icon ?? TRAVEL_BY_MODE[x.r.mode] }));
-    if (path.length < 2) return;
-    const t = track(path), at = new Map(spec.markers.map(m => [m.id, m.coordinates]));
-    const stops = [...new Set(routes.flatMap(x => x.r.stops))].flatMap(id => {
-      const c = at.get(id);
-      if (!c) return [];
-      let best = 0, near = Infinity;
-      path.forEach((q, i) => { const d = distanceKm([q, c]); if (d < near) { near = d; best = i; } });
-      return [{ id, t: t.km ? t.at[best] / t.km : 0 }];
-    });
-    return { path, t, stops, legs };
-  }
+  const timeline = () => timelineOf(spec);
   let line: ReturnType<typeof timeline>;
   const pictures = new Map<string, HTMLImageElement>();
   function picture(src: string) {
