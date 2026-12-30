@@ -1,5 +1,9 @@
 # NewMap releases
 
+## 1.1.1
+
+- A city's own name now ranks above the same word used as a translated name of another city. In 1.1.0 "Porto" returned Bordeaux first.
+
 ## 1.1.0
 
 One engine for overview, globe and streets. Existing 1.0 documents, links and entry points keep working.

@@ -14,7 +14,7 @@ bun run build
 bun start
 ```
 
-Open [the viewer](http://127.0.0.1:48591/) or open dist/index.html directly. The small index.html searches three example cities when opened as a file. Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v1.1.0/offline.html) for the full offline index. Both offline.html and the local server search 237,395 GeoNames settlements, with prefix matching, an optional country filter and a limited alias list. City coverage and search languages are incomplete. No live geocoder is required.
+Open [the viewer](http://127.0.0.1:48591/) or open dist/index.html directly. The small index.html searches three example cities when opened as a file. Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v1.1.1/offline.html) for the full offline index. Both offline.html and the local server search 237,395 GeoNames settlements, with prefix matching, an optional country filter and a limited alias list. City coverage and search languages are incomplete. No live geocoder is required.
 
 ## The map engine
 
@@ -121,7 +121,7 @@ returns immediately and preserves the selected stop. No tile server is enabled b
 
 ## Try an example
 
-Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v1.1.0/offline.html)
+Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v1.1.1/offline.html)
 and one file from [examples](examples). Open the viewer, choose the file and
 check the numbered stops, shaded areas or route. Export JSON to keep your edits.
 
@@ -140,8 +140,8 @@ Only include public data. A public integration URL is optional.
 
 ## Local place indexes
 
-Download [airports.json](https://github.com/HiAi-gg/newmap/releases/download/v1.1.0/airports.json)
-or [regions.json](https://github.com/HiAi-gg/newmap/releases/download/v1.1.0/regions.json).
+Download [airports.json](https://github.com/HiAi-gg/newmap/releases/download/v1.1.1/airports.json)
+or [regions.json](https://github.com/HiAi-gg/newmap/releases/download/v1.1.1/regions.json).
 Choose Local search pack in the viewer. Try HND, Португалия or Bavaria in the
 corresponding pack. Clear the pack to restore city search. Enter longitude,
 latitude directly for a pin. No file is uploaded. Region points represent
@@ -159,8 +159,8 @@ python3 region_pack.py ne_10m_admin_0_countries.zip ne_10m_admin_1_states_provin
 
 ## Projection engine
 
-Download [demo.html](https://github.com/HiAi-gg/newmap/releases/download/v1.1.0/demo.html)
-and [engine.mjs](https://github.com/HiAi-gg/newmap/releases/download/v1.1.0/engine.mjs)
+Download [demo.html](https://github.com/HiAi-gg/newmap/releases/download/v1.1.1/demo.html)
+and [engine.mjs](https://github.com/HiAi-gg/newmap/releases/download/v1.1.1/engine.mjs)
 to one folder. Serve it over local HTTP and open demo.html. Both maps have
 independent state. Restart one to release its event handlers and animation.
 The default background is bundled. No tile server or telemetry is required.

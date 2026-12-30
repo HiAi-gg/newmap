@@ -26,11 +26,15 @@ export function catalog(rows: City[], regions?: Regions, names?: Aliases) {
   return (query: string, country = "", limit = 20): Place[] => {
     if (query.length > 120) return [];
     // "Springfield, Illinois" or "Porto, PT" narrows by region or country code.
-    const [name, ...rest] = query.split(",");
+    // Some official names contain a comma themselves, so try the whole text first.
+    const whole = normalize(query);
+    const [name, ...rest] = query.includes(",") && !keys.some((k) => k.startsWith(whole)) ? query.split(",") : [query];
     const input = normalize(name), context = normalize(rest.join(","));
     if (!input) return [];
     const key = Object.hasOwn(aliases, input) ? aliases[input] : input;
-    const exact = (i: number) => Number(keys[i] === key || !!other[i]?.includes(key));
+    // The place's own name outweighs a translated name, unless the translated place is far larger:
+    // "Porto" is Porto and not Bordeaux, while "Seville" is Sevilla and not a village in Ohio.
+    const exact = (i: number) => keys[i] === key ? 1 + rows[i][5] * (rows[i][5] >= 100000 ? 1000 : 20) : other[i]?.includes(key) ? 1 + rows[i][5] : 0;
     const hits: number[] = [];
     for (let i = 0; i < keys.length; i++)
       if (
