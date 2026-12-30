@@ -150,6 +150,7 @@ if (import.meta.main) {
   const assets: Record<string, string> = {
     "data/countries-50m.json": import.meta.dir + "/data/countries-50m.json",
     "data/context-cities.json": import.meta.dir + "/data/context-cities.json",
+    "data/examples.json": import.meta.dir + "/studio/thumbs.json",
     "vendor/maplibre-gl.js": modules + "maplibre-gl/dist/maplibre-gl.js",
     "vendor/maplibre-gl.css": modules + "maplibre-gl/dist/maplibre-gl.css",
     "vendor/maplibre-gl.LICENSE.txt": modules + "maplibre-gl/LICENSE.txt",

@@ -1,0 +1,23 @@
+name: Publish NewMap to npm
+# Signs in as npm trusted publisher, so there is no token. Run it on a release tag.
+on: workflow_dispatch
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'HiAi-gg/newmap'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with: {bun-version: "1.4.0"}
+      - uses: actions/setup-node@v4
+        with: {node-version: "24", registry-url: "https://registry.npmjs.org"}
+      - run: npm install -g npm@11
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun test
+      - run: bun run build && python3 sdk.py
+      - run: npm publish ./newmap-sdk.tgz --provenance --access public

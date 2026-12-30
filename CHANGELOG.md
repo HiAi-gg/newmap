@@ -1,5 +1,14 @@
 # NewMap releases
 
+## 1.5.0
+
+- Studio finds streets, addresses and sights. It asks before the first request, because the search goes to Photon, a free OpenStreetMap service. City search still works without it.
+- SDK: `photon()` adds the same search to `createSearch`. The guide now lists every optional network service with its credit, what it sees and what happens when it fails.
+- Shared maps and iframes open sooner. The page is about a third smaller, and finer borders load after the first map is on screen.
+- An open place no longer hides behind the map title on shared maps.
+- Distances of a route without road geometry say that they are in a straight line.
+- Studio has a page heading for screen readers and search engines.
+
 ## 1.4.0
 
 Easier to start with, and easier to learn.

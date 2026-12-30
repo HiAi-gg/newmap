@@ -75,3 +75,8 @@ dialog.small{width:min(520px,calc(100vw - 24px))}
 .view .top,.view .panel,.view .card{display:none}.view .nm-map .nm-card{display:block}.view .journey{left:12px;right:70px;bottom:26px}.view .journey{max-width:420px;margin-right:auto;margin-left:0}
 .caption{position:fixed;z-index:9;left:12px;top:12px;max-width:min(340px,calc(100% - 24px));padding:10px 14px;border-radius:12px;background:var(--paper);box-shadow:var(--lift)}.caption p{font-size:13px;color:var(--soft)}
 @media(max-width:760px){.view .journey{bottom:26px;right:62px;left:8px}.view .nm-map .nm-ctl{top:auto;bottom:34px!important}.view .nm-map .nm-credit{bottom:0!important}.view .nm-map .nm-legend{bottom:76px!important}}
+
+.sr{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* The open place takes the corner. Closing it brings the map title back. */
+.view:has(.nm-card:not([hidden])) .caption{visibility:hidden}
+.hits .more button{color:var(--petrol);font-weight:650}

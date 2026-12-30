@@ -393,8 +393,13 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
     if (!source) return;
     void Promise.resolve(typeof source === 'function' ? (source as () => Promise<T>)() : source).then(value => { if (!destroyed && value) { done(value); controller.invalidate(); } }, () => { /* The bundled atlas stays. */ });
   };
-  lazy(options.detail, value => { atlas = readAtlas(value); });
-  lazy(options.context as (() => Promise<Scene['context']>) | undefined, value => { context = value; });
+  // Show the bundled map first. Finer borders take a while to read on a phone.
+  const refine = () => {
+    if (destroyed) return;
+    lazy(options.detail, value => { atlas = readAtlas(value); });
+    lazy(options.context as (() => Promise<Scene['context']>) | undefined, value => { context = value; });
+  };
+  requestAnimationFrame(() => setTimeout(refine, 60));
   // A document may ask for streets. Only the host configuration can allow them.
   if (spec.basemap === 'streets' && options.streets) requestAnimationFrame(() => void streets());
 

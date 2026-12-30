@@ -75,8 +75,8 @@ Studio, the SDK and embedded maps contain no analytics. Studio asks before it co
 
 ## Good to know
 
-- City search covers GeoNames settlements. It does not find street addresses.
-- Public street and routing services are run by others and allow light use. Point NewMap at your own for heavy traffic.
+- City search covers GeoNames settlements and works offline. Streets, addresses and sights come from an optional OpenStreetMap search that Studio asks about first.
+- Public street, routing and address services are run by others and allow light use. Point NewMap at your own for heavy traffic. [What each one sees and needs](docs/sdk.md#network-services).
 - NewMap shows overview maps and routes. It is not turn-by-turn navigation.
 - Limits are 1,000 places and 30,000 route points per map.
 - Documents and links from 1.0 keep working. See [compatibility](COMPATIBILITY.md).

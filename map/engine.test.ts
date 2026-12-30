@@ -10,7 +10,7 @@ import { fitView } from './create';
 import { atlasOverview, routePath, routesOf, visibleMarkers } from './overview';
 import { contrast, DARK, inkOn, LIGHT } from './palette';
 import { flightArc, FOSSGIS, osrm, track } from './routing';
-import { createSearch, placeContext } from './search';
+import { createSearch, photon, placeContext } from './search';
 import { createStore } from './store';
 import { unwrap } from './streets';
 import { anchoredZoom, TileHealth } from './viewport';
@@ -109,6 +109,17 @@ test('search merges providers and survives a failing one', async () => {
   expect(places.map(p => p.id)).toEqual(['x', 'y']); expect(failed).toEqual(['b']);
   expect(placeContext(places[0])).toBe('Illinois, United States');
   expect((await find('-9.1, 38.7')).places[0].coordinates).toEqual([-9.1, 38.7]);
+});
+test('address search is a separate provider with a clear credit', async () => {
+  let asked = '';
+  const place = (properties: object, coordinates: unknown = [-9.1, 38.7]) => ({ properties: { osm_type: 'N', osm_id: 7, countrycode: 'PT', ...properties }, geometry: { coordinates } });
+  const features = [place({ name: 'Time Out Market', street: 'Praça D. Luís I', housenumber: '49', city: 'Lisbon' }), place({ osm_id: 8, street: 'Rua Augusta', housenumber: '2', city: 'Lisbon' }), place({ name: 'Broken' }, null), place({})];
+  const provider = photon({ near: () => [-9.1393, 38.7138], fetch: (async (u: string) => { asked = u; return Response.json({ features }); }) as unknown as typeof fetch });
+  const { places } = await createSearch([provider])('time out');
+  expect(places.map(p => [p.id, p.label, placeContext(p)])).toEqual([['osm:N7', 'Time Out Market', 'Praça D. Luís I 49, Lisbon, Portugal'], ['osm:N8', 'Rua Augusta 2', 'Lisbon, Portugal']]);
+  expect(asked).toContain('lon=-9.1&lat=38.7'); expect(provider.attribution).toContain('OpenStreetMap');
+  const down = photon({ fetch: (async () => new Response('', { status: 429 })) as unknown as typeof fetch });
+  expect((await createSearch([down])('x')).failed).toEqual(['photon']);
 });
 test('undo groups typing and drops redo after a new edit', () => {
   const s = createStore(0);

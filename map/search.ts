@@ -31,6 +31,25 @@ export const httpSearch = (endpoint: string, id = 'http'): SearchProvider => ({
     return response.json();
   },
 });
+/** Streets, addresses and sights from OpenStreetMap through Photon. Nothing is asked until you add it to createSearch.
+ * The public server is free for light use. Point `endpoint` at your own for more. */
+export const photon = (options: { endpoint?: string; lang?: 'en' | 'de' | 'fr' | 'default'; near?: () => [number, number] | undefined; fetch?: typeof fetch } = {}): SearchProvider & { attribution: string } => ({
+  id: 'photon', attribution: '© OpenStreetMap contributors',
+  async search(q, { country, limit, signal }) {
+    const near = options.near?.(), time = AbortSignal.timeout(8000);
+    const query = new URLSearchParams({ q, limit: String(Math.min(limit, 20)), lang: options.lang ?? 'en', ...(near ? { lon: near[0].toFixed(1), lat: near[1].toFixed(1) } : {}) });
+    const response = await (options.fetch ?? fetch)((options.endpoint ?? 'https://photon.komoot.io/api/') + '?' + query, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: signal ? AbortSignal.any([signal, time]) : time });
+    if (!response.ok) throw Error('Address search ' + response.status);
+    const found = (await response.json())?.features;
+    if (!Array.isArray(found)) throw Error('Address search answered in another format');
+    return found.flatMap(({ properties: p, geometry }): FoundPlace[] => {
+      const at = geometry?.coordinates, street = [p?.street, p?.housenumber].filter(Boolean).join(' '), label = p?.name || street;
+      if (!label || !Array.isArray(at) || !at.slice(0, 2).every(Number.isFinite) || (country && p.countrycode !== country)) return [];
+      return [{ id: 'osm:' + p.osm_type + p.osm_id, label: String(label).slice(0, 120), coordinates: [Number(at[0].toFixed(6)), Number(at[1].toFixed(6))], country: p.countrycode,
+        region: [...new Set([p.name && street, p.city ?? p.county ?? p.state])].filter(Boolean).join(', '), kind: 'address' }];
+    });
+  },
+});
 let names: Intl.DisplayNames | undefined;
 export function countryName(code = '') {
   try { return code && ((names ??= new Intl.DisplayNames(['en'], { type: 'region' })).of(code) ?? code); } catch { return code; }

@@ -67,10 +67,29 @@ Use map.update(spec), map.select(id), map.pause() and map.destroy(). Pass a thir
 | `createMapController` | Camera and view switching without document drawing |
 | `createStore` | Undo and redo for documents |
 | `createSearch`, `httpSearch`, `catalog`, `searchPack` | Combine place sources |
+| `photon` | Streets, addresses and sights as one more search source |
 | `osrm` | Roads for walking, cycling and driving |
 | `parseData`, `toGeoJSON` | Import and export |
 | `renderStill` | One preview image without a live map |
 | `packLink`, `unpackLink` | Compressed links |
+
+## Network services
+
+The map, the globe, city borders and import work without a network, a key or an account. These services are optional, free for light use, and stay off until your code or a reader turns them on.
+
+| Service | Used for | Key | What it sees | Show this credit | When it fails |
+| --- | --- | --- | --- | --- | --- |
+| [OpenFreeMap](https://openfreemap.org) | Street map | No | IP address and the area in view | OpenFreeMap © OpenMapTiles, data © OpenStreetMap contributors | The overview stays, with Retry |
+| [OSRM by FOSSGIS](https://routing.openstreetmap.de/about.html) | Walking, cycling and driving routes | No | IP address and the stops | OSRM · FOSSGIS · © OpenStreetMap contributors | The route stays a dotted straight line |
+| [Photon by Komoot](https://photon.komoot.io) | Streets, addresses and sights | No | IP address, the search text and a rough area if you set `near` | © OpenStreetMap contributors | City search and coordinates still work |
+
+Each one takes your own address, so a busy site can run its own copy: `openFreeMap(load, { style })`, `osrm({ servers })`, `photon({ endpoint })`. The code of all three is open source.
+
+```js
+import { createSearch, httpSearch, photon } from '@hiai-gg/newmap'
+const search = createSearch([httpSearch('/v2/places', 'cities'), photon()])
+const { places, failed } = await search('Time Out Market, Lisbon')
+```
 
 ## Optional streets
 

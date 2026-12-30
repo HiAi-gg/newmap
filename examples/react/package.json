@@ -7,7 +7,7 @@
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
-    "@hiai-gg/newmap": "https://github.com/HiAi-gg/newmap/releases/download/v1.4.0/newmap-sdk.tgz",
+    "@hiai-gg/newmap": "https://github.com/HiAi-gg/newmap/releases/download/v1.5.0/newmap-sdk.tgz",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

@@ -6,7 +6,7 @@ import { ICONS, type IconName } from '../map/icons';
 import { maplibreFrom } from '../map/loaders';
 import { inkOn } from '../map/palette';
 import { osrm, type TravelMode } from '../map/routing';
-import { countryName, createSearch, httpSearch, placeContext, type FoundPlace } from '../map/search';
+import { countryName, createSearch, httpSearch, photon, placeContext, type FoundPlace } from '../map/search';
 import { createStore } from '../map/store';
 import { openFreeMap } from '../map/streets';
 import { searchPack } from '../packs';
@@ -16,7 +16,6 @@ import { allow, allowed, drafts, readPublic, type Draft, type Source } from './d
 import * as edit from './edit';
 import { integrations } from './integrate';
 import templates from './templates.json';
-import thumbs from './thumbs.json';
 
 const online = location.protocol.startsWith('http'), api = document.documentElement.dataset.api ?? '';
 const framed = self !== top, phone = matchMedia('(max-width: 760px)'), compact = matchMedia('(max-width: 1100px)');
@@ -189,6 +188,10 @@ async function followRoads() {
   } catch { render(); toast('No road route came back. The dotted line stays until you try again.', { label: 'Try again', run: followRoads }); }
 }
 const router = osrm();
+const addresses = photon({ near: () => store.get().markers.length ? map.getView().center : undefined });
+/** Photos of the street examples. Kept out of the page so that shared maps open faster. */
+let photos: Promise<Record<string, string>> | undefined;
+const thumbs = () => photos ??= online ? remote('examples')().catch(() => ({})) : Promise.resolve({});
 
 function layersTab(): Node[] {
   const spec = store.get(), values = Object.entries(spec.values ?? {});
@@ -253,7 +256,7 @@ function render() {
 function journey() {
   const list = store.get().routes ?? edit.open(store.get()).routes ?? [], ready = list.some(r => r.stops.length > 1 || r.path);
   const was = get('journey').hidden; get('journey').hidden = !ready; document.body.classList.toggle('trip', ready && !viewing);
-  if (ready) get('km').textContent = km(list.reduce((n, r) => n + (r.km ?? distanceKm(r.stops.flatMap(id => { const m = byId(id); return m ? [m.coordinates] : []; }))), 0));
+  if (ready) get('km').textContent = km(list.reduce((n, r) => n + (r.km ?? distanceKm(r.stops.flatMap(id => { const m = byId(id); return m ? [m.coordinates] : []; }))), 0)) + (list.some(r => r.mode !== 'flight' && !r.path) ? ' in a straight line' : '');
   if (was === ready) inset();
 }
 function cardBody(m: Marker): Node[] {
@@ -297,12 +300,25 @@ async function find() {
   const direct = coordinates(q); if (direct.length) { showHits(direct); return; }
   try {
     const { places: found, failed } = await createSearch([...(pack ? [{ id: 'pack', search: pack as (q: string) => FoundPlace[] }] : []), cities])(q, { limit: 12, signal: own.signal });
-    if (!own.signal.aborted) showHits(found, failed.length && !found.length ? 'City search is unavailable. Paste coordinates or click the map instead.' : 'No city with that name. Try another spelling, paste coordinates, or click the map.');
+    if (!own.signal.aborted) showHits(found, failed.length && !found.length ? 'City search is unavailable. Paste coordinates or click the map instead.' : 'No city with that name. Try another spelling, paste coordinates, or click the map.', q);
   } catch { /* a newer search replaced this one */ }
 }
-function showHits(list: FoundPlace[], empty = '') {
+async function findAddress(q: string) {
+  if (!(await consent('addresses', 'Search streets and sights?', 'Your search text goes to Photon, a free OpenStreetMap search run by Komoot. It will see your IP address and, when the map has places, roughly where you are looking. Your saved places and notes stay here.', 'Search'))) return;
+  asking?.abort(); const own = asking = new AbortController();
+  showHits([], 'Searching…');
+  try {
+    const { places: found, failed } = await createSearch([addresses])(q, { limit: 10, signal: own.signal });
+    if (own.signal.aborted) return;
+    showHits(found, failed.length ? 'Street search did not answer. Try again later, or click the map.' : 'Nothing found. Add the city, for example “Rua Augusta, Lisbon”.');
+    if (found.length) get('hits').append(h('li', { class: 'hint', style: 'padding:4px 10px 8px' }, addresses.attribution));
+    get('q').focus();
+  } catch { /* a newer search replaced this one */ }
+}
+function showHits(list: FoundPlace[], empty = '', more = '') {
   hits = list; active = -1; const ul = get('hits');
-  ul.replaceChildren(...list.map((p, i) => h('li', { role: 'option', id: 'hit' + i, 'aria-selected': 'false' }, h('button', { type: 'button', tabindex: -1, onclick: () => choose(i) }, h('b', {}, p.label), h('small', {}, p.kind?.startsWith('Lat') ? p.kind : placeContext(p) + (p.population ? `, ${p.population.toLocaleString('en')} people` : ''))))), ...(!list.length && empty ? [h('li', { class: 'hint', style: 'padding:8px 10px' }, empty)] : []));
+  ul.replaceChildren(...list.map((p, i) => h('li', { role: 'option', id: 'hit' + i, 'aria-selected': 'false' }, h('button', { type: 'button', tabindex: -1, onclick: () => choose(i) }, h('b', {}, p.label), h('small', {}, p.kind?.startsWith('Lat') ? p.kind : placeContext(p) + (p.population ? `, ${p.population.toLocaleString('en')} people` : ''))))), ...(!list.length && empty ? [h('li', { class: 'hint', style: 'padding:8px 10px' }, empty)] : []),
+    ...(more && online ? [h('li', { class: 'more' }, h('button', { type: 'button', onclick: () => findAddress(more) }, 'Search streets and sights'))] : []));
   ul.hidden = !ul.childElementCount; get('q').setAttribute('aria-expanded', String(!ul.hidden)); get('q').removeAttribute('aria-activedescendant');
 }
 function choose(i: number) { const p = hits[i]; if (!p) return; clearTimeout(wait); asking?.abort(); get<HTMLInputElement>('q').value = ''; showHits([]); place(p); if (!phone.matches) get('q').focus(); }
@@ -371,13 +387,14 @@ function consent(service: string, title: string, text: string, yes: string) {
 function gallery() {
   const start = (spec: MapSpec) => { load(spec); close(); if (phone.matches) sheet(1); };
   const cards = templates.map(t => {
-    const photo = (thumbs as Record<string, string>)[t.id], canvas = h('canvas', { 'aria-hidden': 'true' });
-    return { canvas, photo, t, el: h('button', { type: 'button', 'data-template': t.id, onclick: () => { start(draft(t.document)); if (photo && online) void map.streets(); if (t.id === 'visited') { tab = 'layers'; painting = true; document.body.classList.add('adding'); render(); } } }, photo ? h('img', { src: photo, alt: '', width: 320, height: 200 }) : canvas, h('b', {}, t.name), h('small', {}, t.hint)) };
+    const canvas = h('canvas', { 'aria-hidden': 'true' });
+    return { canvas, t, el: h('button', { type: 'button', 'data-template': t.id, onclick: () => { start(draft(t.document)); if (online && t.document.basemap === 'streets') void map.streets(); if (t.id === 'visited') { tab = 'layers'; painting = true; document.body.classList.add('adding'); render(); } } }, canvas, h('b', {}, t.name), h('small', {}, t.hint)) };
   });
   open('Start a map', false, h('div', { class: 'gallery' }, h('button', { type: 'button', 'data-template': 'blank', onclick: () => { start({ version: 1, markers: [] }); if (!phone.matches) get('q').focus(); } }, h('span', { class: 'blank' }, icon('plus')), h('b', {}, 'Blank map'), h('small', {}, 'Search or click to add places')), ...cards.map(c => c.el)), h('p', { class: 'hint' }, 'Street previews use OpenFreeMap and OpenMapTiles, data © OpenStreetMap contributors.'));
   // One preview per frame keeps the dialog responsive on slow phones.
-  const next = () => { const c = cards.shift(); if (!c || !dialog.open) return; if (!c.photo) renderStill(c.canvas, draft(c.t.document), { width: 320, height: 200, context }); requestAnimationFrame(next); };
-  requestAnimationFrame(next);
+  const next = () => { const c = cards.shift(); if (!c || !dialog.open) return; if (c.canvas.isConnected) renderStill(c.canvas, draft(c.t.document), { width: 320, height: 200, context }); requestAnimationFrame(next); };
+  const shown = [...cards]; requestAnimationFrame(next);
+  void thumbs().then(photos => shown.forEach(c => { if (photos[c.t.id]) c.canvas.replaceWith(h('img', { src: photos[c.t.id], alt: '', width: 320, height: 200 })); }));
 }
 function showDrafts() {
   if (saving) save();
