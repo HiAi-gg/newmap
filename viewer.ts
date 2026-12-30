@@ -1,6 +1,8 @@
 import {
   mount,
   catalog,
+  searchPack,
+  coordinateQuery,
   parseData,
   compose,
   decode,
@@ -126,6 +128,30 @@ get("reset").onclick = () => {
 const bundled = document.getElementById("offline-cities");
 const localSearch = bundled ? catalog(JSON.parse(bundled.textContent!)) : undefined;
 let queryId = 0;
+let custom: ReturnType<typeof searchPack> | undefined;
+const picker = get<HTMLInputElement>("pack");
+get("clear-pack").onclick = () => {
+  ++queryId;
+  custom = undefined;
+  picker.value = "";
+  get("results").replaceChildren();
+  get("status").textContent = "City search";
+};
+picker.onchange = async () => {
+  const request = ++queryId;
+  const file = picker.files?.[0];
+  if (!file) return;
+  try {
+    if (file.size > 12000000) throw Error();
+    const raw = JSON.parse(await file.text());
+    if (request !== queryId) return;
+    custom = searchPack(raw);
+    get("results").replaceChildren();
+    get("status").textContent = "Local search · " + raw.length + " places";
+  } catch {
+    if (request === queryId) get("status").textContent = "Invalid pack. Previous search unchanged.";
+  }
+};
 get("find").onsubmit = async (e) => {
   e.preventDefault();
   const request = ++queryId;
@@ -133,7 +159,8 @@ get("find").onsubmit = async (e) => {
   const results = get("results");
   results.replaceChildren();
   try {
-    const rows =
+    const pin = coordinateQuery(q);
+    const rows = pin ? [pin] : custom ? custom(q) :
       localSearch ? localSearch(q) : location.protocol === "file:"
         ? search(q)
         : await fetch("/v2/places?q=" + encodeURIComponent(q), {

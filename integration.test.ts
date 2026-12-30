@@ -107,3 +107,24 @@ test("published example files survive link round trips", async () => {
     expect(decode(new URL(link!).hash)).toEqual(data);
   }
 });
+
+import {coordinateQuery, searchPack} from "./packs";
+test("optional airports, coordinates and user-defined regions", async () => {
+  const search = searchPack(await Bun.file(import.meta.dir+"/packs/airports.json").json());
+  for(const [code,country] of [["LIS","PT"],["HND","JP"],["JFK","US"],["GRU","BR"],["CPT","ZA"],["SYD","AU"]]) {
+    expect(search(code)[0].country).toBe(country);
+    expect(search(code)[0].label.startsWith(code)).toBe(true);
+  }
+  expect(coordinateQuery("-9.14, 38.72")?.coordinates).toEqual([-9.14,38.72]);
+  expect(coordinateQuery("91, 95")).toBeUndefined();
+  const region = {kind:"region",country:"PT",label:"Lisboa",id:"demo:lis",coordinates:[-9,39],aliases:["Лиссабон"]};
+  expect(searchPack([region])("лис")[0].label).toBe("Lisboa");
+  expect(()=>searchPack([region,region])).toThrow();
+});
+
+test("Natural Earth label points support multilingual aliases", async () => {
+  const search = searchPack(await Bun.file(import.meta.dir+"/packs/regions.json").json());
+  for (const [q,label] of [["Португалия","Portugal"],["日本","Japan"],["Bavaria","Bavaria"],["São Paulo","São Paulo"]]) {
+    expect(search(q)[0].label).toBe(label);
+  }
+});

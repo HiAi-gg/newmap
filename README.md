@@ -14,7 +14,7 @@ bun run build
 bun start
 ```
 
-Open [the viewer](http://127.0.0.1:48591/) or open dist/index.html directly. The small index.html searches three example cities when opened as a file. Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v0.1.0-alpha.3/offline.html) for the full offline index. Both offline.html and the local server search 237,395 GeoNames settlements, with prefix matching, an optional country filter and a limited alias list. City coverage and search languages are incomplete. No live geocoder is required.
+Open [the viewer](http://127.0.0.1:48591/) or open dist/index.html directly. The small index.html searches three example cities when opened as a file. Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v0.1.0-alpha.4/offline.html) for the full offline index. Both offline.html and the local server search 237,395 GeoNames settlements, with prefix matching, an optional country filter and a limited alias list. City coverage and search languages are incomplete. No live geocoder is required.
 
 ## Embed via JavaScript
 
@@ -84,7 +84,7 @@ returns immediately and preserves the selected stop. No tile server is enabled b
 
 ## Try an example
 
-Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v0.1.0-alpha.3/offline.html)
+Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v0.1.0-alpha.4/offline.html)
 and one file from [examples](examples). Open the viewer, choose the file and
 check the numbered stops, shaded areas or route. Export JSON to keep your edits.
 
@@ -100,3 +100,22 @@ version, elapsed time to first map, environment and any confusing step.
 Only include public data. A public integration URL is optional.
 
 [Release history](CHANGELOG.md)
+
+## Local place indexes
+
+Download [airports.json](https://github.com/HiAi-gg/newmap/releases/download/v0.1.0-alpha.4/airports.json)
+or [regions.json](https://github.com/HiAi-gg/newmap/releases/download/v0.1.0-alpha.4/regions.json).
+Choose Local search pack in the viewer. Try HND, Португалия or Bavaria in the
+corresponding pack. Clear the pack to restore city search. Enter longitude,
+latitude directly for a pin. No file is uploaded. Region points represent
+labels, not boundaries. Airport data is unsuitable for navigation.
+
+For your own POIs supply a JSON array, for example
+`[{"kind":"poi","id":"demo:1","country":"PT","label":"Meeting point","aliases":["Start"],"coordinates":[-9.14,38.72]}]`.
+The SDK exposes searchPack(array)(query, country). Use up to 50,000 records.
+To reproduce the supplied packs use the inputs listed in NOTICE.
+
+```sh
+python3 airport_pack.py < airports.csv > airports.json
+python3 region_pack.py ne_10m_admin_0_countries.zip ne_10m_admin_1_states_provinces.zip > regions.json
+```

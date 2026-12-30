@@ -613,3 +613,13 @@ INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
 OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
 TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
+
+Optional packs/airports.json from https://ourairports.com/data/ airports.csv
+Public Domain. Selected large, medium and small airports with an IATA code.
+Input SHA256 dec57df9a642069587ceaee73da3db098f5c0b30dbe267453b1cd54fd8d03344
+Optional packs/regions.json from Natural Earth 10m cultural public domain data.
+Label points only, omitting unnamed entries and those without two-letter codes.
+https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_admin_0_countries.zip
+SHA256 ce1ac7036499a0edd641fbc093cd209a98f96a49d2eca8480aaacad35138a7f6
+https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_admin_1_states_provinces.zip
+SHA256 efc59726337323058f9446210adc96673179cd344e053666ee3d28cb58ba2b05
