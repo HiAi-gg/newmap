@@ -1,9 +1,20 @@
 import { archive, read, readTools, routes } from "./service";
+import { ICONS } from "./map/icons";
 import metadata from "./package.json";
-import { compose } from "./spec";
-import { catalog, type City } from "./catalog";
+import { compose, packLink } from "./spec";
+import { catalog, type Aliases, type City, type Regions } from "./catalog";
+/** Links over 4,000 characters are returned as packedUrl, readable by NewMap 1.1 and later. */
+async function composeMap(data: unknown, base: string) {
+  const result = compose(data, base);
+  const packedUrl = result.url ? undefined : await packLink(result.spec, base);
+  return packedUrl ? { ...result, packedUrl } : result;
+}
+const string = { type: "string" }, pair = { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 };
+const icons = Object.keys(ICONS);
 const search = catalog(
   (await Bun.file(import.meta.dir + "/data/cities.json").json()) as City[],
+  (await Bun.file(import.meta.dir + "/data/admin1.json").json()) as Regions,
+  (await Bun.file(import.meta.dir + "/data/aliases.json").json()) as Aliases,
 );
 const tools = [
   {
@@ -17,13 +28,20 @@ const tools = [
   },
   {
     name: "compose_map",
-    description: "Create a public link without storing markers",
+    description: "Create a public interactive map link and iframe. Nothing is stored. Coordinates are [longitude, latitude].",
     inputSchema: {
       type: "object",
       properties: {
         version: { type: "integer", const: 1 },
         flight: { type: "boolean" },
         style: { type: "string", enum: ["light", "night", "heat"] },
+        title: string, description: string,
+        routes: { type: "array", description: "Ordered stops. Road modes need a saved path, otherwise they are drawn as a schematic.", items: { type: "object", required: ["id", "stops", "mode"], properties: {
+          id: string, stops: { type: "array", items: string }, mode: { type: "string", enum: ["flight", "line", "walk", "bike", "drive"] },
+          label: string, color: string, path: { type: "array", items: pair }, km: { type: "number" }, minutes: { type: "number" }, attribution: string } } },
+        layers: { type: "array", items: { type: "object", required: ["id", "name"], properties: { id: string, name: string, visible: { type: "boolean" } } } },
+        view: { type: "object", required: ["projection", "center", "zoom"], properties: { projection: { type: "string", enum: ["flat", "globe"] }, center: pair, zoom: { type: "number" } } },
+        labels: { type: "boolean" }, cluster: { type: "boolean" }, basemap: { type: "string", enum: ["atlas", "streets"] },
         values: { type: "object", additionalProperties: { type: "number" } },
         markers: {
           type: "array",
@@ -32,12 +50,10 @@ const tools = [
             properties: {
               id: { type: "string" },
               label: { type: "string" },
-              coordinates: {
-                type: "array",
-                items: { type: "number" },
-                minItems: 2,
-                maxItems: 2,
-              },
+              coordinates: pair,
+              description: string, date: string, url: { type: "string", description: "Public https page" },
+              color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" }, icon: { type: "string", enum: icons },
+              layer: { type: "string", description: "Id from layers" },
             },
             required: ["id", "label", "coordinates"],
           },
@@ -74,7 +90,7 @@ export async function api(req: Request, base: string, records=emptyArchive) {
   let id: string | number | null = null;
   try {
     const body = await req.json();
-    if (url.pathname === "/v2/compose") return json(compose(body, base));
+    if (url.pathname === "/v2/compose") return json(await composeMap(body, base));
     id = body.id ?? null;
     const reply = (result: unknown) => json({ jsonrpc: "2.0", id, result });
     if (body.method === "initialize")
@@ -97,7 +113,7 @@ export async function api(req: Request, base: string, records=emptyArchive) {
               type: "text",
               text: JSON.stringify(
                 name === "compose_map"
-                  ? compose(a, base)
+                  ? await composeMap(a, base)
                   : search(a.q, a.country),
               ),
             },
@@ -129,6 +145,17 @@ if (import.meta.main) {
     if (!build.success) throw new AggregateError(build.logs);
     return build.outputs[0].text();
   }
+  // Optional files next to the page. Everything still works when they are missing.
+  const modules = import.meta.dir + "/node_modules/";
+  const assets: Record<string, string> = {
+    "data/countries-50m.json": import.meta.dir + "/data/countries-50m.json",
+    "data/context-cities.json": import.meta.dir + "/data/context-cities.json",
+    "vendor/maplibre-gl.js": modules + "maplibre-gl/dist/maplibre-gl.js",
+    "vendor/maplibre-gl.css": modules + "maplibre-gl/dist/maplibre-gl.css",
+    "vendor/maplibre-gl.LICENSE.txt": modules + "maplibre-gl/LICENSE.txt",
+    "vendor/three.module.min.js": modules + "three/build/three.module.min.js",
+    "vendor/three.LICENSE.txt": modules + "three/LICENSE",
+  };
   const licenses =
     (await Bun.file(import.meta.dir + "/LICENSE").text()) +
     "\n" +
@@ -151,24 +178,27 @@ if (import.meta.main) {
   if (process.argv[2] === "export") {
     await Bun.write("dist/embed.html",embedded);
     await Bun.write("dist/index.html", page);
-    const cities = await Bun.file(import.meta.dir + "/data/cities.json").text();
+    const [cities, admin1, aliases] = await Promise.all(["cities", "admin1", "aliases"].map((n) => Bun.file(import.meta.dir + "/data/" + n + ".json").text()));
     const offline = page.replace('<script type="module">', () =>
       '<script id="offline-cities" type="application/json">' +
-      cities.replaceAll("<", "\\u003c") + '</script><script type="module">'
+      `[${cities},${admin1},${aliases}]`.replaceAll("<", "\\u003c") + '</script><script type="module">'
     ).replace("The offline demo searches Lisbon, Porto and Madrid. The server searches GeoNames.",
       "Search uses the bundled GeoNames city index offline.");
     if (!offline.includes('id="offline-cities"')) throw Error("Missing offline index");
     await Bun.write("dist/offline.html", offline);
     await Bun.write("dist/newmap.mjs", sdk);
-    for (const [file,entry] of [["engine","engine"],["personal","engine/personal"]]) {
+    for (const [file,entry] of [["map","map"],["engine","engine"],["personal","engine/personal"]]) {
       await Bun.write("dist/"+file+".mjs", "/*"+licenses.replaceAll("*/","* /")+"*/\n"+await bundle(entry));
     }
+    for (const [name, path] of Object.entries(assets)) await Bun.write("dist/" + name, Bun.file(path));
+    await Bun.write("dist/unified.html", Bun.file(import.meta.dir + "/examples/unified.html"));
     await Bun.write("dist/demo.html", Bun.file(import.meta.dir+"/examples/demo.html"));
   } else {
     const port = Number(process.env.NEWMAP_PORT ?? 48591);
     const base = "http://127.0.0.1:" + port + "/";
     const file=process.env.NEWMAP_PUBLIC_EXPORTS;
     const records=file?archive(await Bun.file(file).json()):emptyArchive;
+    const mapSdk = "/*" + licenses.replaceAll("*/", "* /") + "*/\n" + (await bundle("map"));
     Bun.serve({
       hostname: "127.0.0.1",
       port,
@@ -176,6 +206,10 @@ if (import.meta.main) {
       fetch(req) {
         if (req.headers.get("host") !== new URL(base).host)
           return new Response(null, { status: 403 });
+        const name = new URL(req.url).pathname.slice(1);
+        if (req.method === "GET" && Object.hasOwn(assets, name)) return new Response(Bun.file(assets[name]));
+        if (req.method === "GET" && name === "map.mjs") return new Response(mapSdk, { headers: { "Content-Type": "text/javascript;charset=utf-8" } });
+        if (req.method === "GET" && name === "unified.html") return new Response(Bun.file(import.meta.dir + "/examples/unified.html"));
         if (new URL(req.url).pathname === "/embed" && req.method==="GET")
           return new Response(embedded,{headers:{"Content-Type":"text/html;charset=utf-8","Cache-Control":"no-store"}});
         if (new URL(req.url).pathname === "/")

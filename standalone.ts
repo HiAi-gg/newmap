@@ -387,3 +387,6 @@ export function mountWithStreets(host: HTMLElement, initial: MapSpec, onSelect?:
   };
 }
 export * from "./packs";
+
+/** NewMap 1.1 unified engine. mount() above stays supported for existing hosts. */
+export * from "./map";

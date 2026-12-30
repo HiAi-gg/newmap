@@ -1,0 +1,317 @@
+import { geoDistance, geoGraticule10, geoPath, type GeoProjection } from 'd3-geo';
+import { passportProjection, projectedPoint, unprojectPassport } from '../engine/personal';
+import type { MapSpec, Marker, Route } from '../spec';
+import { coarseAtlas, districtPieces, pieceAt, type Atlas, type Piece } from './atlas';
+import { screenClusters } from './cluster';
+import type { Frame, OverviewRenderer, Target } from './controller';
+import { ICONS } from './icons';
+import { inkOn, type MapPalette } from './palette';
+import { flightArc } from './routing';
+import type { Point } from '../layers';
+
+export interface Scene {
+  spec: MapSpec;
+  palette: MapPalette;
+  selected: string;
+  /** Finer borders, used as soon as the host has loaded them. */
+  atlas?: Atlas;
+  /** [name, longitude, latitude, population, capital] for orientation labels. */
+  context?: [string, number, number, number, number][];
+  traveler?: { point: Point; done: Point[] };
+}
+export const HEAT = ['#2c7fb8', '#41b6c4', '#c7e9b4', '#fed976', '#fd8d3c', '#e31a1c'];
+export const RAMP = { light: ['#dcefee', '#a9d8d3', '#67b5b4', '#2f8794', '#0d5668'], dark: ['#21485a', '#27687a', '#2f8f95', '#57bcae', '#a8ead0'] };
+
+export function visibleMarkers(spec: MapSpec) {
+  const hidden = new Set(spec.layers?.filter(l => l.visible === false).map(l => l.id));
+  return hidden.size ? spec.markers.filter(m => !m.layer || !hidden.has(m.layer)) : spec.markers;
+}
+/** Explicit routes, or the classic flight through every marker. */
+export function routesOf(spec: MapSpec): Route[] {
+  if (spec.routes?.length) return spec.routes;
+  return spec.flight && spec.markers.length > 1 ? [{ id: 'flight', mode: 'flight', stops: spec.markers.map(m => m.id) }] : [];
+}
+/** Drawn geometry of a route. A road without saved geometry stays a dashed schematic. */
+export function routePath(route: Route, spec: MapSpec): { path: Point[]; schematic: boolean } {
+  if (route.path?.length) return { path: route.path, schematic: false };
+  const at = new Map(spec.markers.map(m => [m.id, m.coordinates]));
+  const stops = route.stops.map(id => at.get(id)).filter(p => p !== undefined);
+  if (stops.length < 2) return { path: stops, schematic: true };
+  const path = stops.slice(1).flatMap((b, i) => {
+    const leg = route.mode === 'flight' ? flightArc(stops[i], b) : [stops[i], b];
+    return i ? leg.slice(1) : leg;
+  });
+  return { path, schematic: route.mode !== 'flight' && route.mode !== 'line' };
+}
+export function numbered(spec: MapSpec) {
+  const order = new Map<string, number>();
+  for (const route of routesOf(spec)) for (const id of route.stops) if (!order.has(id)) order.set(id, order.size + 1);
+  return order;
+}
+export function valueScale(values: Record<string, number>, mode: 'light' | 'dark') {
+  const list = Object.values(values), min = Math.min(...list), max = Math.max(...list), ramp = RAMP[mode];
+  return { min, max, ramp, color: (v: number) => ramp[Math.min(ramp.length - 1, Math.floor((max === min ? 1 : (v - min) / (max - min)) * ramp.length))] };
+}
+
+const glyphs = new Map<string, Path2D>();
+const glyph = (name: keyof typeof ICONS) => {
+  let path = glyphs.get(name);
+  if (!path) glyphs.set(name, path = new Path2D(ICONS[name]));
+  return path;
+};
+const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+type Box = [number, number, number, number];
+type Placed = { marker: Marker; x: number; y: number; id: string };
+
+export function atlasOverview(scene: () => Scene): OverviewRenderer {
+  let groups: { anchor: Placed; members: Placed[] }[] = [];
+  let heat: { canvas: HTMLCanvasElement; lut: Uint8ClampedArray } | undefined;
+  const modeOf = (f: Frame) => f.mode === 'globe' ? 'orthographic' as const : 'equalEarth' as const;
+  const project = (f: Frame) => passportProjection(modeOf(f), f.width, f.height, f.view).precision(f.moving ? .8 : .4);
+
+  /** Angular radius of the visible area, for skipping coastlines outside the frame. */
+  function reach(projection: GeoProjection, f: Frame) {
+    const center: [number, number] = [f.view.rotLng, f.view.rotLat];
+    let far = 0;
+    for (const x of [0, f.width / 2, f.width]) for (const y of [0, f.height / 2, f.height]) {
+      const p = unprojectPassport(x, y, f.view, f.width, f.height, modeOf(f));
+      if (!p) return Math.PI;
+      far = Math.max(far, geoDistance(center, [p.lng, p.lat]));
+    }
+    return far;
+  }
+
+  function draw(ctx: CanvasRenderingContext2D, f: Frame) {
+    const s = scene(), { spec, palette: p } = s, { width, height } = f, mode = modeOf(f);
+    const projection = project(f), path = geoPath(projection, ctx);
+    ctx.clearRect(0, 0, width, height);
+    const globe = f.mode === 'globe', scale = f.view.scale;
+    if (globe || scale < 1.6) {
+      const sky = ctx.createLinearGradient(0, 0, 0, height);
+      sky.addColorStop(0, p.spaceTop); sky.addColorStop(1, p.spaceBottom);
+      ctx.fillStyle = sky; ctx.fillRect(0, 0, width, height);
+      ctx.beginPath(); path({ type: 'Sphere' });
+      if (globe) {
+        ctx.save(); ctx.shadowColor = p.atmosphere; ctx.shadowBlur = 42; ctx.fillStyle = p.ocean; ctx.fill(); ctx.restore();
+        const r = projection.scale(), cx = width / 2, cy = height / 2;
+        const water = ctx.createRadialGradient(cx - r * .35, cy - r * .4, r * .1, cx, cy, r);
+        water.addColorStop(0, p.ocean); water.addColorStop(1, p.oceanDeep);
+        ctx.fillStyle = water; ctx.fill();
+      } else { ctx.fillStyle = p.ocean; ctx.fill(); }
+    } else { ctx.fillStyle = p.ocean; ctx.fillRect(0, 0, width, height); }
+
+    if (scale < 12) { ctx.beginPath(); path(geoGraticule10()); ctx.strokeStyle = p.graticule; ctx.lineWidth = .7; ctx.stroke(); }
+
+    const values = spec.values ?? {}, codes = Object.keys(values), regional = codes.some(c => c.startsWith('PT-'));
+    const ramp = codes.length ? valueScale(values, p.mode) : undefined;
+    const atlas = s.atlas && scale > (f.moving ? 3.4 : 1.7) ? s.atlas : coarseAtlas();
+    const seen = reach(projection, f), center: [number, number] = [f.view.rotLng, f.view.rotLat];
+    const near = (list: Piece[]) => list.filter(q => geoDistance(center, q.center) <= seen + q.radius);
+    ctx.lineJoin = 'round';
+    const fillPieces = (list: Piece[], stroke: string, weight: number, blank?: string) => {
+      // One path per fill colour keeps thousands of islands cheap.
+      const batches = new Map<string, Piece[]>();
+      for (const q of near(list)) {
+        const value = values[q.id], fill = value === undefined || !ramp ? (blank ?? p.land) : ramp.color(value);
+        const batch = batches.get(fill);
+        if (batch) batch.push(q); else batches.set(fill, [q]);
+      }
+      for (const [fill, batch] of batches) {
+        ctx.beginPath();
+        for (const q of batch) path(q.geometry);
+        ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = stroke; ctx.lineWidth = weight; ctx.stroke();
+      }
+    };
+    fillPieces(atlas.pieces, p.border, scale > 3 ? 1 : .6);
+    if (regional) fillPieces(districtPieces(), p.pinStroke, 1, p.landWant);
+
+    for (const rings of spec.polygons ?? []) {
+      ctx.beginPath();
+      for (const ring of rings) {
+        ring.forEach((point, i) => {
+          const at = projectedPoint(projection, mode, f.view, point[0], point[1]);
+          if (at) { if (i) ctx.lineTo(at.x, at.y); else ctx.moveTo(at.x, at.y); }
+        });
+        ctx.closePath();
+      }
+      const accent = spec.accent ?? p.routeLine;
+      ctx.fillStyle = accent + '3a'; ctx.fill('evenodd'); ctx.strokeStyle = accent; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+
+    const markers = visibleMarkers(spec), order = numbered(spec);
+    const placed: Placed[] = [];
+    for (const marker of markers) {
+      const at = projectedPoint(projection, mode, f.view, ...marker.coordinates);
+      if (at && at.x > -40 && at.y > -40 && at.x < width + 40 && at.y < height + 40) placed.push({ marker, id: marker.id, ...at });
+    }
+    const hot = spec.style === 'heat' && placed.length > 0;
+    if (hot) heatmap(ctx, placed, width, height);
+
+    const boxes: Box[] = [];
+    const free = (b: Box) => boxes.every(o => b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3]);
+    const clustering = spec.cluster !== false && placed.length > 60;
+    const pinned = clustering ? placed.filter(q => q.id === s.selected || order.has(q.id)) : placed;
+    groups = hot && !s.selected && placed.length > 12 ? [] : [
+      ...pinned.map(anchor => ({ anchor, members: [anchor] })),
+      ...(clustering ? screenClusters(placed.filter(q => !pinned.includes(q)), 38) : []),
+    ];
+    for (const { anchor: a } of groups) boxes.push([a.x - 13, a.y - 13, a.x + 13, a.y + 13]);
+
+    // Names should not run along a route. A route is only a soft obstacle: see the second pass below.
+    const trail: Box[] = [];
+    for (const route of routesOf(spec)) {
+      const points = routePath(route, spec).path, step = Math.max(1, Math.floor(points.length / 120));
+      for (let i = 0; i < points.length; i += step) {
+        const at = projectedPoint(projection, mode, f.view, points[i][0], points[i][1]);
+        if (at) trail.push([at.x - 3, at.y - 3, at.x + 3, at.y + 3]);
+      }
+    }
+    const offTrail = (b: Box) => trail.every(o => b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3]);
+
+    if (spec.labels !== false || !markers.length) contextLabels(ctx, s, f, projection, atlas, boxes, b => free(b) && offTrail(b));
+
+    const line = (points: Point[], color: string, w: number, dash?: number[]) => {
+      if (points.length < 2) return;
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath(); path({ type: 'LineString', coordinates: points });
+      ctx.setLineDash([]); ctx.strokeStyle = p.routeGlow; ctx.lineWidth = w + 3.5; ctx.stroke();
+      ctx.setLineDash(dash ?? []); ctx.strokeStyle = color; ctx.lineWidth = w; ctx.stroke(); ctx.setLineDash([]);
+    };
+    for (const points of spec.lines ?? []) line(points, spec.accent ?? p.routeLine, 3);
+    for (const route of routesOf(spec)) {
+      const { path: points, schematic } = routePath(route, spec);
+      ctx.globalAlpha = s.traveler ? .38 : 1;
+      line(points, route.color ?? spec.accent ?? p.routeLine, 3, schematic ? [1, 7] : undefined);
+      ctx.globalAlpha = 1;
+    }
+    if (s.traveler) line(s.traveler.done, p.arcEnd, 4);
+
+    const pill = (text: string, x: number, y: number, strong: boolean) => {
+      ctx.font = (strong ? '700 ' : '600 ') + '13px ' + FONT;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+      ctx.strokeStyle = p.labelHalo; ctx.lineWidth = 4; ctx.strokeText(text, x, y);
+      ctx.fillStyle = p.mode === 'dark' ? '#f0f6fa' : '#14262f'; ctx.fillText(text, x, y);
+    };
+    for (const { anchor, members } of groups) {
+      const { x, y, marker } = anchor, active = marker.id === s.selected;
+      if (members.length > 1) {
+        const r = Math.min(24, 13 + Math.log2(members.length) * 1.8);
+        ctx.beginPath(); ctx.arc(x, y, r + 5, 0, 7); ctx.fillStyle = p.pinCity + '40'; ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = p.pinCity; ctx.fill(); ctx.strokeStyle = p.pinStroke; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = inkOn(p.pinCity); ctx.font = '700 12px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(members.length), x, y + .5);
+        continue;
+      }
+      const number = order.get(marker.id), big = number !== undefined || !!marker.icon;
+      const r = (big ? 13 : 7) + (active ? 2 : 0), fill = marker.color ?? spec.accent ?? p.pinCity;
+      if (active) { ctx.beginPath(); ctx.arc(x, y, r + 6, 0, 7); ctx.fillStyle = p.pinSelected + '45'; ctx.fill(); }
+      ctx.save(); ctx.shadowColor = 'rgba(8,20,30,.35)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = fill; ctx.fill(); ctx.restore();
+      ctx.strokeStyle = active ? p.pinSelected : p.pinStroke; ctx.lineWidth = active ? 3 : 2; ctx.stroke();
+      ctx.fillStyle = inkOn(fill);
+      if (marker.icon) { ctx.save(); ctx.translate(x - 8, y - 8); ctx.scale(2 / 3, 2 / 3); ctx.fill(glyph(marker.icon), 'evenodd'); ctx.restore(); }
+      else if (number !== undefined) { ctx.font = '700 12px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(number), x, y + .5); }
+      if (spec.labels === false && !active) continue;
+      const text = marker.label.length > 34 ? marker.label.slice(0, 33) + '…' : marker.label;
+      ctx.font = '600 13px ' + FONT;
+      const w = ctx.measureText(text).width;
+      // Try right, left, below, above. Hide the name rather than cover another object.
+      const spots = [[x + r + 6, y - 9], [x - r - 6 - w, y - 9], [x - w / 2, y + r + 4], [x - w / 2, y - r - 22]]
+        .map(([bx, by]): Box => [bx - 2, by, bx + w + 2, by + 18]).filter(b => b[0] > 0 && b[2] < width && free(b));
+      const box = spots.find(offTrail) ?? spots[0];
+      if (box) { boxes.push(box); pill(text, box[0] + 2, box[1] + 9, active); }
+    }
+    if (s.traveler) {
+      const at = projectedPoint(projection, mode, f.view, ...s.traveler.point);
+      if (at) {
+        ctx.save(); ctx.shadowColor = 'rgba(8,20,30,.45)'; ctx.shadowBlur = 9; ctx.shadowOffsetY = 2;
+        ctx.beginPath(); ctx.arc(at.x, at.y, 9, 0, 7); ctx.fillStyle = p.arcEnd; ctx.fill(); ctx.restore();
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke();
+      }
+    }
+  }
+
+  function contextLabels(ctx: CanvasRenderingContext2D, s: Scene, f: Frame, projection: GeoProjection, atlas: Atlas, boxes: Box[], free: (b: Box) => boolean) {
+    const p = s.palette, scale = f.view.scale;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.strokeStyle = p.labelHalo;
+    const put = (text: string, lng: number, lat: number, font: string, dot: boolean, alpha: number) => {
+      const at = projectedPoint(projection, modeOf(f), f.view, lng, lat);
+      if (!at || at.x < 0 || at.y < 0 || at.x > f.width || at.y > f.height) return false;
+      ctx.font = font;
+      const w = ctx.measureText(text).width, y = at.y + (dot ? 11 : 0), box: Box = [at.x - w / 2 - 5, y - 9, at.x + w / 2 + 5, y + 9];
+      if (box[0] < 0 || box[2] > f.width || !free(box) || (dot && !free([at.x - 3, at.y - 3, at.x + 3, at.y + 3]))) return false;
+      boxes.push(box); ctx.globalAlpha = alpha; ctx.lineWidth = 3.5; ctx.strokeText(text, at.x, y); ctx.fillStyle = p.labelText; ctx.fillText(text, at.x, y);
+      if (dot) { ctx.beginPath(); ctx.arc(at.x, at.y, 2.2, 0, 7); ctx.fill(); }
+      ctx.globalAlpha = 1;
+      return true;
+    };
+    if (scale < 60) for (const l of atlas.labels) {
+      if (l.size * scale * scale < .06) break;
+      put(l.name, ...l.at, '600 ' + (scale > 4 ? 13 : 11) + 'px ' + FONT, false, .72);
+    }
+    if (scale < 2.4 || !s.context) return;
+    const least = 9e6 / scale ** 1.45, max = f.width < 600 ? 16 : 40;
+    let shown = 0;
+    for (const [name, lng, lat, people, capital] of s.context) {
+      if (shown >= max) break;
+      if (people < (capital ? least / 6 : least)) continue;
+      // A marker already names this place.
+      if (s.spec.markers.some(m => Math.abs(m.coordinates[0] - lng) < .12 && Math.abs(m.coordinates[1] - lat) < .12)) continue;
+      if (put(name, lng, lat, (capital ? '600 ' : '500 ') + '11.5px ' + FONT, true, .85)) shown++;
+    }
+  }
+
+  function heatmap(ctx: CanvasRenderingContext2D, points: Placed[], width: number, height: number) {
+    if (!heat) {
+      const strip = document.createElement('canvas'); strip.width = 256; strip.height = 1;
+      const c = strip.getContext('2d')!, g = c.createLinearGradient(0, 0, 256, 0);
+      HEAT.forEach((color, i) => g.addColorStop(i / (HEAT.length - 1), color));
+      c.fillStyle = g; c.fillRect(0, 0, 256, 1);
+      heat = { canvas: document.createElement('canvas'), lut: c.getImageData(0, 0, 256, 1).data };
+    }
+    // Half resolution is enough for a blurred field.
+    const { canvas, lut } = heat, w = Math.ceil(width / 2), h = Math.ceil(height / 2), r = Math.max(20, Math.min(46, width / 22));
+    canvas.width = w; canvas.height = h;
+    const c = canvas.getContext('2d', { willReadFrequently: true })!;
+    // Scale by the busiest cell so 20 and 2,000 points both show their structure.
+    const cells = new Map<string, number>();
+    for (const { x, y } of points) { const k = Math.floor(x / 2 / r) + ':' + Math.floor(y / 2 / r); cells.set(k, (cells.get(k) ?? 0) + 1); }
+    const strength = Math.max(.02, Math.min(.55, 1.1 / Math.max(...cells.values())));
+    for (const { x, y } of points) {
+      const g = c.createRadialGradient(x / 2, y / 2, 0, x / 2, y / 2, r);
+      g.addColorStop(0, `rgba(0,0,0,${strength})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = g; c.fillRect(x / 2 - r, y / 2 - r, r * 2, r * 2);
+    }
+    const image = c.getImageData(0, 0, w, h), d = image.data;
+    for (let i = 3; i < d.length; i += 4) {
+      const a = d[i];
+      if (!a) continue;
+      d[i - 3] = lut[a * 4]; d[i - 2] = lut[a * 4 + 1]; d[i - 1] = lut[a * 4 + 2]; d[i] = Math.min(215, a * 2.2);
+    }
+    c.putImageData(image, 0, 0);
+    ctx.drawImage(canvas, 0, 0, width, height);
+  }
+
+  return {
+    draw,
+    locate: (x, y, f) => unprojectPassport(x, y, f.view, f.width, f.height, modeOf(f)),
+    hit(x, y, f): Target | undefined {
+      let best: Target | undefined, near = 22;
+      for (const { anchor: a, members } of groups) {
+        const d = Math.hypot(a.x - x, a.y - y);
+        if (d >= near) continue;
+        near = d;
+        const [lng, lat] = a.marker.coordinates;
+        best = members.length > 1 ? { id: 'cluster:' + a.id, kind: 'cluster', lng, lat, count: members.length, name: members.length + ' places' }
+          : { id: a.id, kind: 'marker', lng, lat, name: a.marker.label };
+      }
+      if (best) return best;
+      const { spec, atlas } = scene(), codes = Object.keys(spec.values ?? {});
+      if (!codes.length) return;
+      const point = unprojectPassport(x, y, f.view, f.width, f.height, modeOf(f));
+      const area = point && pieceAt(codes.some(c => c.startsWith('PT-')) ? districtPieces() : (atlas ?? coarseAtlas()).pieces, [point.lng, point.lat]);
+      const value = area && spec.values![area.id];
+      return area && point ? { id: area.id, kind: 'area', ...point, name: area.name + ' · ' + (value ?? 'no data') } : undefined;
+    },
+  };
+}

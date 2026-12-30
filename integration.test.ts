@@ -18,6 +18,13 @@ test("GeoNames identity, accents, country and locale", async () => {
     -8.61097, 41.1485,
   ]);
   expect(await places("Madrid", "PT")).toEqual([]);
+  // Names in other languages, regions for same-named cities, and context after a comma.
+  for (const [q, id] of [["Seville", 2510911], ["Севилья", 2510911], ["München", 2867714], ["東京", 1850147], ["Мюнхен", 2867714]])
+    expect((await places(String(q)))[0].id).toBe("city:geonames-" + id);
+  const springfield = await places("Springfield", "US");
+  expect(new Set(springfield.map((p: { region: string }) => p.region)).size).toBeGreaterThan(5);
+  expect((await places("Springfield, Illinois"))[0].region).toBe("Illinois");
+  expect((await places("Porto, PT"))[0].coordinates).toEqual([-8.61097, 41.1485]);
 });
 test("CSV, FeatureCollection and region values preserve data", () => {
   const csv = parseData('lon,lat,label\n0,0,"A, B"');

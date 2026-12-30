@@ -1,8 +1,9 @@
 # NewMap 1.x compatibility
 
-The three ESM entry points are the SDK contract. Import the package root
-for mount, itinerary, parseData, compose and decode, /engine for
-createMapEngine and /personal for local rendering. Keep the instance returned
+The ESM entry points are the SDK contract. Import the package root
+for createMap, mount, itinerary, parseData, compose and decode, /map for the
+unified engine alone, /engine for createMapEngine and /personal for local
+rendering. Keep the instance returned
 by mount. Call update, select, play, pause and destroy on that instance.
 Avoid imports from internal source files. New optional fields and tools can
 appear in minor releases. Removing documented entry points or changing
@@ -17,6 +18,14 @@ decode(location.hash). A #src= link refers to an external HTTPS document.
 The author controls its updates. Keep the original file when compose returns
 a warning instead of a URL above 4,000 characters. Map backgrounds may
 change independently of author data.
+
+Fields added in 1.1 are optional. Readers before 1.1 ignore them and still show
+every marker, line and area. They cannot show a route defined only in routes,
+so set flight as well when an older reader must draw the journey. A compressed
+#z= link needs NewMap 1.1 or later. #map= links stay the default for small maps.
+
+A document cannot enable a network provider. basemap "streets" is a request.
+The host chooses the provider and whether to ask the reader first.
 
 ## Service profiles
 

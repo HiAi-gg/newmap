@@ -1,0 +1,37 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>NewMap · Unified engine</title>
+<style>*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui;color:#14262f;background:#eef3f4;height:100dvh;display:grid;grid-template-rows:auto 1fr}nav{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px;align-items:center}button,select{font:inherit;padding:7px 12px;border:1px solid #b9c8cd;border-radius:8px;background:#fff;cursor:pointer}#map{min-height:0}output{font-size:13px}</style>
+<nav><strong>NewMap</strong><select id="doc" aria-label="Example"></select><button id="play">Play</button><button id="globe">Globe</button><button id="theme">Dark</button><button id="route">Lisbon on foot</button><output></output></nav><div id="map"></div>
+<script type="module">
+import { createMap, maplibreFrom, openFreeMap, osrm } from './map.mjs'
+const city = (id, label, lon, lat, more = {}) => ({ id, label, coordinates: [lon, lat], ...more })
+const stops = [city('lis', 'Lisbon', -9.1393, 38.7223, { description: 'Start by the river.' }), city('opo', 'Porto', -8.611, 41.1496, { icon: 'camera' }), city('mad', 'Madrid', -3.7038, 40.4168, { icon: 'museum' })]
+const trip = { version: 1, title: 'Iberia', markers: stops, routes: [{ id: 'r', mode: 'flight', stops: ['lis', 'opo', 'mad'] }] }
+const walk = { version: 1, title: 'Lisbon day', markers: [city('a', 'Praça do Comércio', -9.1366, 38.7077), city('b', 'Castelo de São Jorge', -9.1335, 38.7139), city('c', 'Miradouro da Graça', -9.1314, 38.7166)], routes: [{ id: 'w', mode: 'walk', stops: ['a', 'b', 'c'] }] }
+const many = { version: 1, title: 'Clusters', markers: Array.from({ length: 800 }, (_, i) => city('p' + i, 'Place ' + i, -20 + (i * 37.7) % 60, 35 + (i * 13.3) % 30)) }
+const pacific = { version: 1, title: 'Date line', markers: [city('nrt', 'Tokyo', 139.69, 35.69), city('hnl', 'Honolulu', -157.86, 21.31), city('sfo', 'San Francisco', -122.42, 37.77)], flight: true }
+const values = { version: 1, title: 'Values', markers: [], values: { '620': 12, '724': 48, '250': 68, '380': 59, '276': 84, '826': 67, '616': 37, '642': 19 } }
+const heat = { ...many, style: 'heat', title: 'Heat' }
+const blank = { version: 1, markers: [] }
+const docs = { trip, walk, many, pacific, values, heat, blank }
+const params = new URLSearchParams(location.search), select = document.querySelector('#doc'), out = document.querySelector('output')
+for (const k in docs) select.add(new Option(docs[k].title ?? k, k))
+select.value = params.get('doc') ?? 'trip'
+const json = url => () => fetch(url).then(r => r.json())
+const map = window.map = createMap(document.querySelector('#map'), {
+  document: docs[select.value], theme: params.get('theme') ?? undefined,
+  detail: json('./data/countries-50m.json'), context: json('./data/context-cities.json'),
+  streets: openFreeMap(maplibreFrom('./vendor')),
+  onView: (v, engine) => { out.textContent = engine + ' · ' + v.zoom },
+})
+select.onchange = () => map.update(docs[select.value], { refit: true })
+document.querySelector('#play').onclick = () => map.play()
+document.querySelector('#globe').onclick = () => map.setProjection('globe')
+document.querySelector('#theme').onclick = () => map.setTheme('dark')
+document.querySelector('#route').onclick = async () => {
+  map.update(walk, { refit: true })
+  const road = await osrm().route(walk.markers.map(m => m.coordinates), 'walk')
+  map.update({ ...walk, routes: [{ ...walk.routes[0], path: road.path, km: road.km, minutes: road.minutes, attribution: road.attribution }] })
+  await map.streets()
+}
+</script></html>

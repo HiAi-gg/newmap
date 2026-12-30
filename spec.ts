@@ -1,9 +1,34 @@
+import { line, type Point } from "./layers";
+import { isIcon, type IconName } from "./map/icons";
+/** Only id, label and coordinates are required. Readers before 1.1 ignore the rest. */
 export type Marker = {
   id: string;
   label: string;
   coordinates: [number, number];
+  description?: string;
+  date?: string;
+  color?: string;
+  icon?: IconName;
+  /** Public https page opened by the reader. Never loaded automatically. */
+  url?: string;
+  layer?: string;
 };
-import { line, type Point } from "./layers";
+export type Layer = { id: string; name: string; visible?: boolean };
+export type RouteMode = "flight" | "line" | "walk" | "bike" | "drive";
+export type Route = {
+  id: string;
+  /** Marker ids in travel order. */
+  stops: string[];
+  mode: RouteMode;
+  label?: string;
+  color?: string;
+  /** Road geometry saved by the author. Without it the route is drawn as a schematic. */
+  path?: Point[];
+  km?: number;
+  minutes?: number;
+  attribution?: string;
+};
+export type View = { projection: "flat" | "globe"; center: Point; zoom: number };
 export type MapSpec = {
   version: 1;
   markers: Marker[];
@@ -13,7 +38,42 @@ export type MapSpec = {
   accent?: string;
   values?: Record<string, number>;
   flight?: boolean;
+  title?: string;
+  description?: string;
+  layers?: Layer[];
+  routes?: Route[];
+  view?: View;
+  /** Show marker names on the map. Default true. */
+  labels?: boolean;
+  /** Merge crowded markers. Default true. */
+  cluster?: boolean;
+  /** "streets" asks the host for street detail. The host decides whether to allow it. */
+  basemap?: "atlas" | "streets";
 };
+const text = (value: unknown, max: number, name: string) => {
+  if (value === undefined || value === "") return;
+  if (typeof value !== "string" || value.length > max) throw Error(name);
+  return value;
+};
+const color = (value: unknown, name: string) => {
+  if (value === undefined) return;
+  if (typeof value !== "string" || !/^#[0-9a-f]{6}$/i.test(value)) throw Error(name);
+  return value;
+};
+const key = (value: unknown, name: string) => {
+  if (typeof value !== "string" || !value.trim() || value.length > 64) throw Error(name);
+  return value;
+};
+export function safeUrl(value: unknown): string | undefined {
+  if (value === undefined || value === "") return;
+  if (typeof value !== "string" || value.length > 500) throw Error("url");
+  const url = new URL(value);
+  if (url.protocol !== "https:" || url.username || url.password) throw Error("url");
+  return url.href;
+}
+/** Drop undefined entries so documents stay small and compare cleanly. */
+const compact = <T extends object>(value: T): T =>
+  Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 const cities = [
   ["Lisboa", "Lisbon", "Лиссабон", -9.14, 38.72],
   ["Porto", "Oporto", "Порту", -8.61, 41.15],
@@ -58,7 +118,18 @@ export function validate(data: unknown): MapSpec {
       Math.abs(c[1]) > 90
     )
       throw Error(p + ".coordinates");
-    return { id: m.id, label: m.label, coordinates: [c[0], c[1]] };
+    if (m.icon !== undefined && !isIcon(m.icon)) throw Error(p + ".icon");
+    return compact<Marker>({
+      id: m.id,
+      label: m.label,
+      coordinates: [c[0], c[1]],
+      description: text(m.description, 2000, p + ".description"),
+      date: text(m.date, 40, p + ".date"),
+      color: color(m.color, p + ".color"),
+      icon: m.icon,
+      url: safeUrl(m.url),
+      layer: m.layer === undefined ? undefined : key(m.layer, p + ".layer"),
+    });
   });
   const out: MapSpec = { version: 1, markers };
   if (s.lines?.length) out.lines = s.lines.map(line);
@@ -72,8 +143,31 @@ export function validate(data: unknown): MapSpec {
         return ring;
       });
     });
+  if (s.routes !== undefined) {
+    if (!Array.isArray(s.routes) || s.routes.length > 100) throw Error("routes");
+    const ids = new Set<string>();
+    const routes = s.routes.map((r, i): Route => {
+      const p = "routes[" + i + "]";
+      const id = key(r?.id, p + ".id");
+      if (ids.has(id)) throw Error(p + ".id");
+      ids.add(id);
+      if (!["flight", "line", "walk", "bike", "drive"].includes(r.mode)) throw Error(p + ".mode");
+      if (!Array.isArray(r.stops) || r.stops.length > 1000 || r.stops.some((stop) => !seen.has(stop)))
+        throw Error(p + ".stops");
+      for (const n of [r.km, r.minutes])
+        if (n !== undefined && (!Number.isFinite(n) || n < 0)) throw Error(p + ".distance");
+      return compact<Route>({
+        id, mode: r.mode, stops: [...r.stops],
+        label: text(r.label, 120, p + ".label"), color: color(r.color, p + ".color"),
+        path: r.path?.length ? line(r.path) : undefined, km: r.km, minutes: r.minutes,
+        attribution: text(r.attribution, 200, p + ".attribution"),
+      });
+    });
+    if (routes.length) out.routes = routes;
+  }
   if (
-    (out.lines?.flat().length ?? 0) + (out.polygons?.flat(2).length ?? 0) >
+    (out.lines?.flat().length ?? 0) + (out.polygons?.flat(2).length ?? 0) +
+      (out.routes?.flatMap((r) => r.path ?? []).length ?? 0) >
     30000
   )
     throw Error("Geometry too large");
@@ -101,6 +195,31 @@ export function validate(data: unknown): MapSpec {
     out.values = { ...s.values };
   }
   if (s.flight === true) out.flight = true;
+  const title = text(s.title, 120, "title"), description = text(s.description, 2000, "description");
+  if (title) out.title = title;
+  if (description) out.description = description;
+  if (s.layers !== undefined) {
+    if (!Array.isArray(s.layers) || s.layers.length > 50) throw Error("layers");
+    const layers = s.layers.map((l, i): Layer => ({
+      id: key(l?.id, "layers[" + i + "].id"),
+      name: key(l.name, "layers[" + i + "].name"),
+      ...(l.visible === false ? { visible: false } : {}),
+    }));
+    if (new Set(layers.map((l) => l.id)).size !== layers.length) throw Error("layers");
+    if (layers.length) out.layers = layers;
+  }
+  if (s.view !== undefined) {
+    const v = s.view;
+    if (!["flat", "globe"].includes(v?.projection) || !Number.isFinite(v.zoom) || v.zoom < 0.5 || v.zoom > 100000)
+      throw Error("view");
+    out.view = { projection: v.projection, center: line([v.center, v.center])[0], zoom: v.zoom };
+  }
+  if (s.labels === false) out.labels = false;
+  if (s.cluster === false) out.cluster = false;
+  if (s.basemap !== undefined) {
+    if (!["atlas", "streets"].includes(s.basemap)) throw Error("basemap");
+    if (s.basemap === "streets") out.basemap = "streets";
+  }
   if (
     !markers.length &&
     !out.lines &&
@@ -109,6 +228,15 @@ export function validate(data: unknown): MapSpec {
   )
     throw Error("No map objects");
   return out;
+}
+/** An editor may hold an empty map. Links and saved documents need at least one object. */
+export function draft(data: unknown): MapSpec {
+  const s = data as MapSpec;
+  if (s?.version === 1 && Array.isArray(s.markers) && !s.markers.length && !s.lines?.length && !s.polygons?.length && !Object.keys(s.values ?? {}).length) {
+    const { markers: _, routes: __, ...rest } = validate({ ...s, routes: undefined, markers: [{ id: "draft", label: "draft", coordinates: [0, 0] }] });
+    return { ...rest, markers: [] };
+  }
+  return validate(data);
 }
 export function compose(data: unknown, base: string) {
   const spec = validate(data);
@@ -134,4 +262,31 @@ export function decode(hash: string) {
   if (!hash.startsWith("#map=") || hash.length > 4000)
     throw Error("Invalid map link");
   return validate(JSON.parse(decodeURIComponent(hash.slice(5))));
+}
+
+const bytes = async (stream: ReadableStream) => new Uint8Array(await new Response(stream).arrayBuffer());
+/** Compressed link for documents that do not fit in #map=. Needs NewMap 1.1 or later to open. */
+export async function packLink(data: unknown, base: string) {
+  const raw = new Blob([JSON.stringify(validate(data))]);
+  const packed = await bytes(raw.stream().pipeThrough(new CompressionStream("deflate-raw")));
+  let binary = "";
+  for (const b of packed) binary += String.fromCharCode(b);
+  const url = new URL(base);
+  url.hash = "z=" + btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+  return url.href.length > 16000 ? undefined : url.href;
+}
+export async function unpackLink(hash: string) {
+  if (!hash.startsWith("#z=") || hash.length > 16000) throw Error("Invalid map link");
+  const binary = atob(hash.slice(3).replaceAll("-", "+").replaceAll("_", "/"));
+  const reader = new Blob([Uint8Array.from(binary, (c) => c.charCodeAt(0))]).stream()
+    .pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  // Bound the output so a small link cannot expand without limit.
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  for (let size = 0; ; ) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if ((size += value.length) > 2000000) { await reader.cancel(); throw Error("Map too large"); }
+    chunks.push(value as Uint8Array<ArrayBuffer>);
+  }
+  return validate(JSON.parse(await new Blob(chunks).text()));
 }

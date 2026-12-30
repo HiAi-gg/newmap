@@ -3,7 +3,11 @@ import day from "./examples/day.json";
 import countries from "./examples/areas.json";
 import regionTable from "./examples/portugal.csv" with { type: "text" };
 import {
-  mount,
+  createMap,
+  maplibreFrom,
+  openFreeMap,
+  unpackLink,
+  placeContext,
   catalog,
   searchPack,
   coordinateQuery,
@@ -24,8 +28,10 @@ const demo: MapSpec = {
   flight: true,
 };
 let current = demo,
-  app: ReturnType<typeof mount> | undefined,
+  app: ReturnType<typeof createMap> | undefined,
   epoch = 0;
+const online = location.protocol.startsWith("http");
+const remote = (name: string) => () => fetch("data/" + name + ".json").then((r) => { if (!r.ok) throw Error(); return r.json(); });
 function show(data: unknown) {
   get("results").replaceChildren();
   const spec = validate(data);
@@ -34,11 +40,13 @@ function show(data: unknown) {
   get("code").hidden=true;
   get("snippet").textContent="";
   current = spec;
-  if (app) app.update(spec);
+  if (app) app.update(spec, { refit: true });
   else
-    app = mount(get("map"), spec, (id) => {
-      get("status").textContent =
-        current.markers.find((m) => m.id === id)?.label ?? "";
+    app = createMap(get("map"), {
+      document: spec,
+      ...(online ? { detail: remote("countries-50m"), context: remote("context-cities"), streets: openFreeMap(maplibreFrom("vendor")) } : {}),
+      confirmStreets: () => confirm("Load street tiles from OpenFreeMap? That service will see your IP address and the area you view."),
+      onSelect(id) { get("status").textContent = current.markers.find((m) => m.id === id)?.label ?? ""; },
     });
   const link = get<HTMLAnchorElement>("link");
   link.hidden = true;
@@ -54,7 +62,7 @@ function show(data: unknown) {
       get("embed").hidden = false;
     }
   }
-  get("play").hidden = get("pause").hidden = !spec.flight;
+  get("play").hidden = get("pause").hidden = !spec.flight && !spec.routes;
   get("status").textContent = spec.flight
     ? Math.round(distanceKm(spec.markers.map((m) => m.coordinates))) +
       " km · great circle"
@@ -98,6 +106,9 @@ async function load() {
         text += decoder.decode(value, { stream: true });
       }
       if (epoch === seq) show(parseData(text + decoder.decode()));
+    } else if (location.hash.startsWith("#z=")) {
+      const spec = await unpackLink(location.hash);
+      if (epoch === seq) show(spec);
     } else show(location.hash ? decode(location.hash) : demo);
   } catch {
     if (epoch === seq) {
@@ -152,7 +163,7 @@ get("mcp").onclick=()=>snippet("Connect a Streamable HTTP client",
   '\n\nCall search_cities, then compose_map. Only send public data.\n'+
   JSON.stringify({name:"compose_map",arguments:demo},null,2));
 const bundled = document.getElementById("offline-cities");
-const localSearch = bundled ? catalog(JSON.parse(bundled.textContent!)) : undefined;
+const localSearch = bundled ? catalog(...(JSON.parse(bundled.textContent!) as Parameters<typeof catalog>)) : undefined;
 let queryId = 0;
 let custom: ReturnType<typeof searchPack> | undefined;
 const picker = get<HTMLInputElement>("pack");
@@ -196,7 +207,7 @@ get("find").onsubmit = async (e) => {
     if (!rows.length) results.textContent = "No matching place";
     for (const place of rows) {
       const b = document.createElement("button");
-      b.textContent = place.label + " " + (place.country ?? "");
+      b.textContent = [place.label, placeContext(place)].filter(Boolean).join(", ");
       b.onclick = () => {
         show({
           ...current,

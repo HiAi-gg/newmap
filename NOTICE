@@ -1,6 +1,20 @@
 NewMap by HiAi. The MIT license covers the project's own code.
 Data and third-party software retain their original terms.
 
+data/admin1.json, data/aliases.json and data/context-cities.json: derived from GeoNames
+admin1CodesASCII and cities500 (2026-12-30 snapshot), CC BY 4.0. Changes:
+region names were aligned with data/cities.json larger cities were selected,
+and alternate names were normalized.
+data/countries-50m.json: Natural Earth via world-atlas 2.0.2, see below.
+Marker icons in map/icons.ts are original work under the MIT license.
+
+Optional files in vendor/: MapLibre GL JS 5.24.1 (BSD-3-Clause) and
+three.js 0.170.0 (MIT). Their licenses are next to the files. They load only
+when a host turns on streets or a WebGL globe.
+Street tiles: OpenFreeMap, (c) OpenMapTiles, data from OpenStreetMap (ODbL).
+Road routes: OSRM demo servers run by FOSSGIS, data from OpenStreetMap (ODbL).
+Both are contacted only after the host or reader turns them on.
+
 data/cities.json: GeoNames cities500 (2026-11-25 snapshot via Lark.Tours)
 https://www.geonames.org/export/ — CC BY 4.0
 https://creativecommons.org/licenses/by/4.0/

@@ -1,6 +1,6 @@
 {
   "name": "@hiai-gg/newmap",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "private": true,
   "license": "MIT",
@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/standalone.d.ts",
       "import": "./dist/newmap.mjs"
+    },
+    "./map": {
+      "types": "./dist/map.d.ts",
+      "import": "./dist/map.mjs"
     },
     "./engine": {
       "types": "./dist/engine.d.ts",
@@ -31,9 +35,12 @@
   "devDependencies": {
     "@types/bun": "^1.3.8",
     "@types/d3": "^7.4.3",
+    "@types/three": "0.170.0",
     "@types/topojson-client": "^3.1.5",
     "drizzle-orm": "0.45.2",
+    "maplibre-gl": "5.24.1",
     "postgres": "3.4.9",
+    "three": "0.170.0",
     "typescript": "^6.0.3"
   }
 }

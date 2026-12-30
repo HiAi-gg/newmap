@@ -14,9 +14,46 @@ bun run build
 bun start
 ```
 
-Open [the viewer](http://127.0.0.1:48591/) or open dist/index.html directly. The small index.html searches three example cities when opened as a file. Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0/offline.html) for the full offline index. Both offline.html and the local server search 237,395 GeoNames settlements, with prefix matching, an optional country filter and a limited alias list. City coverage and search languages are incomplete. No live geocoder is required.
+Open [the viewer](http://127.0.0.1:48591/) or open dist/index.html directly. The small index.html searches three example cities when opened as a file. Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v1.1.0/offline.html) for the full offline index. Both offline.html and the local server search 237,395 GeoNames settlements, with prefix matching, an optional country filter and a limited alias list. City coverage and search languages are incomplete. No live geocoder is required.
 
-## Embed via JavaScript
+## The map engine
+
+```html
+<div id="map" style="height:480px"></div>
+<script type="module">
+import { createMap } from './newmap.mjs'
+const map = createMap(document.querySelector('#map'), { document: {
+  version: 1, title: 'Iberia',
+  markers: [
+    { id: 'lis', label: 'Lisbon', coordinates: [-9.14, 38.72] },
+    { id: 'opo', label: 'Porto', coordinates: [-8.61, 41.15], icon: 'camera' },
+    { id: 'mad', label: 'Madrid', coordinates: [-3.70, 40.42], icon: 'museum' }
+  ],
+  routes: [{ id: 'trip', mode: 'flight', stops: ['lis', 'opo', 'mad'] }]
+}})
+map.play()
+</script>
+```
+
+That page makes no network requests beyond its own files. Everything else is optional:
+
+| Option | Effect |
+| --- | --- |
+| `detail`, `context` | Finer borders and city names from `data/countries-50m.json` and `data/context-cities.json` |
+| `streets: openFreeMap(maplibreFrom('./vendor'))` | Street map with your own copy of MapLibre |
+| `confirmStreets` | Ask the reader before the first tile request |
+| `globe` | Your WebGL globe instead of the built-in Canvas globe |
+| `theme`, `palette` | Light, dark or automatic colors, or your own |
+| `editable`, `onMoveMarker`, `onPoint`, `onSelect` | Build an editor |
+
+The returned object has update, select, focus, fit, getView, setView,
+setProjection, setTheme, streets, world, play, pause, seek, reset, image and
+destroy. Road routing is explicit: `await osrm().route(points, 'walk')` returns
+a path, distance, time and required credit to save in the route. The public
+routing servers allow light use of one request per second. Pass your own
+servers for more. See [examples/unified.html](examples/unified.html).
+
+## The classic mount function
 
 Copy dist/newmap.mjs next to your HTML. Serve both files from one origin.
 
@@ -84,7 +121,7 @@ returns immediately and preserves the selected stop. No tile server is enabled b
 
 ## Try an example
 
-Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0/offline.html)
+Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v1.1.0/offline.html)
 and one file from [examples](examples). Open the viewer, choose the file and
 check the numbered stops, shaded areas or route. Export JSON to keep your edits.
 
@@ -103,8 +140,8 @@ Only include public data. A public integration URL is optional.
 
 ## Local place indexes
 
-Download [airports.json](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0/airports.json)
-or [regions.json](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0/regions.json).
+Download [airports.json](https://github.com/HiAi-gg/newmap/releases/download/v1.1.0/airports.json)
+or [regions.json](https://github.com/HiAi-gg/newmap/releases/download/v1.1.0/regions.json).
 Choose Local search pack in the viewer. Try HND, Португалия or Bavaria in the
 corresponding pack. Clear the pack to restore city search. Enter longitude,
 latitude directly for a pin. No file is uploaded. Region points represent
@@ -122,8 +159,8 @@ python3 region_pack.py ne_10m_admin_0_countries.zip ne_10m_admin_1_states_provin
 
 ## Projection engine
 
-Download [demo.html](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0/demo.html)
-and [engine.mjs](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0/engine.mjs)
+Download [demo.html](https://github.com/HiAi-gg/newmap/releases/download/v1.1.0/demo.html)
+and [engine.mjs](https://github.com/HiAi-gg/newmap/releases/download/v1.1.0/engine.mjs)
 to one folder. Serve it over local HTTP and open demo.html. Both maps have
 independent state. Restart one to release its event handlers and animation.
 The default background is bundled. No tile server or telemetry is required.

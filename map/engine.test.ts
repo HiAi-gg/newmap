@@ -1,0 +1,136 @@
+import { expect, test } from 'bun:test';
+import { geoDistance } from 'd3-geo';
+import { passportProjection } from '../engine/personal';
+import type { Point } from '../layers';
+import { compose, decode, draft, packLink, unpackLink, validate, type MapSpec } from '../spec';
+import { coarseAtlas, pieceAt, readAtlas } from './atlas';
+import { clusterPins, screenClusters } from './cluster';
+import { fitView } from './create';
+import { routePath, routesOf, visibleMarkers } from './overview';
+import { contrast, DARK, inkOn, LIGHT } from './palette';
+import { flightArc, FOSSGIS, osrm, track } from './routing';
+import { createSearch, placeContext } from './search';
+import { createStore } from './store';
+import { unwrap } from './streets';
+import { anchoredZoom, TileHealth } from './viewport';
+
+const m = (id: string, lng: number, lat: number, more = {}) => ({ id, label: id, coordinates: [lng, lat] as Point, ...more });
+const trip: MapSpec = {
+  version: 1, title: 'Iberia', markers: [m('lis', -9.14, 38.72, { icon: 'camera', color: '#aa3300', url: 'https://example.org/a', layer: 'a' }), m('opo', -8.61, 41.15), m('mad', -3.7, 40.42)],
+  layers: [{ id: 'a', name: 'Sights', visible: false }],
+  routes: [{ id: 'r', mode: 'walk', stops: ['lis', 'opo', 'mad'] }], view: { projection: 'globe', center: [-6, 40], zoom: 3 },
+};
+
+test('optional 1.1 fields survive links and a 1.0 document is unchanged', async () => {
+  expect(decode(new URL(compose(trip, 'https://example.org/').url!).hash)).toEqual(trip);
+  expect(await unpackLink(new URL((await packLink(trip, 'https://example.org/'))!).hash)).toEqual(trip);
+  const old = { version: 1 as const, markers: [m('a', 1, 2)], flight: true };
+  expect(validate(old)).toEqual(old);
+});
+test('rejects unsafe links, unknown icons and dangling stops', () => {
+  for (const bad of [
+    { markers: [m('a', 0, 0, { url: 'javascript:alert(1)' })] }, { markers: [m('a', 0, 0, { url: 'http://example.org' })] },
+    { markers: [m('a', 0, 0, { icon: 'toString' })] }, { markers: [m('a', 0, 0, { color: 'red' })] },
+    { markers: [m('a', 0, 0)], routes: [{ id: 'r', mode: 'walk', stops: ['b'] }] },
+    { markers: [m('a', 0, 0)], view: { projection: 'flat', center: [0, 0], zoom: 0 } },
+  ]) expect(() => validate({ version: 1, ...bad })).toThrow();
+});
+test('a compressed link cannot expand without limit', async () => {
+  const packed = await new Response(new Blob([' '.repeat(3_000_000)]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
+  const hash = '#z=' + Buffer.from(packed).toString('base64url');
+  await expect(unpackLink(hash)).rejects.toThrow('Map too large');
+});
+test('drafts may be empty, published documents may not', () => {
+  expect(draft({ version: 1, markers: [], title: 'New' })).toEqual({ version: 1, markers: [], title: 'New' });
+  expect(() => validate({ version: 1, markers: [] })).toThrow();
+});
+test('hidden layers, classic flights and schematic roads', () => {
+  expect(visibleMarkers(trip).map(x => x.id)).toEqual(['opo', 'mad']);
+  expect(routesOf({ version: 1, markers: trip.markers, flight: true })[0].stops).toEqual(['lis', 'opo', 'mad']);
+  expect(routePath(trip.routes![0], trip).schematic).toBe(true);
+  expect(routePath({ ...trip.routes![0], path: [[0, 0], [1, 1]] }, trip)).toEqual({ path: [[0, 0], [1, 1]], schematic: false });
+});
+test('fit keeps every object inside the free area, also across the date line', () => {
+  const pad = { top: 40, right: 40, bottom: 40, left: 340 };
+  for (const mode of ['flat', 'globe'] as const) for (const list of [
+    [[-9.14, 38.72], [-8.61, 41.15], [-3.7, 40.42]], [[139.7, 35.7], [-157.9, 21.3], [-122.4, 37.8]], [[-9.1366, 38.7077], [-9.1314, 38.7166]],
+  ] as Point[][]) {
+    const v = fitView(list, 1200, 800, mode, pad, 600);
+    const project = passportProjection(mode === 'globe' ? 'orthographic' : 'equalEarth', 1200, 800, { rotLng: v.lng, rotLat: v.lat, scale: v.scale, centerFlat: true });
+    for (const p of list) {
+      const [x, y] = project(p)!;
+      expect(x).toBeGreaterThan(320); expect(x).toBeLessThan(1180); expect(y).toBeGreaterThan(20); expect(y).toBeLessThan(780);
+    }
+  }
+});
+test('zoom keeps the place under the pointer', () => {
+  const view = { rotLng: -8, rotLat: 40, scale: 10, centerFlat: true }, at = { x: 900, y: 200, width: 1200, height: 800 };
+  const next = anchoredZoom(view, 20, at, at, 'map');
+  const place = (v: typeof view) => passportProjection('equalEarth', 1200, 800, v).invert!([900, 200])!;
+  expect(geoDistance(place(view), place({ ...view, ...next }))).toBeLessThan(1e-4);
+});
+test('flight arcs keep their ends and long legs follow the great circle', () => {
+  for (const [a, b] of [[[-9.14, 38.72], [-8.61, 41.15]], [[139.7, 35.7], [-122.4, 37.8]], [[0, 0], [0, 0]]] as [Point, Point][]) {
+    const arc = flightArc(a, b);
+    expect(arc[0]).toEqual(a); expect(arc.at(-1)).toEqual(b);
+    expect(arc.flat().every(Number.isFinite)).toBe(true);
+  }
+  const mid = flightArc([139.7, 35.7], [-122.4, 37.8])[24];
+  expect(mid[1]).toBeGreaterThan(45);
+  expect(track([[0, 0], [1, 0], [2, 0]]).point(.5).point[0]).toBeCloseTo(1, 6);
+  expect(track([[179, 0], [-179, 0]]).point(.75).point[0]).toBeCloseTo(-179.5, 6);
+  expect(unwrap([[179, 0], [-179, 0]])).toEqual([[179, 0], [181, 0]]);
+});
+
+const answer = (distance: number, duration: number) => Response.json({ routes: [{ distance, duration, geometry: { coordinates: [[0, 0], [0, .01]] } }] });
+test('routing uses one server per mode, spaces requests and refuses a wrong profile', async () => {
+  const urls: string[] = [], at: number[] = [];
+  const provider = osrm({ intervalMs: 40, fetch: (async (url: string) => { urls.push(url); at.push(performance.now()); return answer(1100, 880); }) as unknown as typeof fetch });
+  const [a] = await Promise.all([provider.route([[0, 0], [0, .01]], 'walk'), provider.route([[0, 0], [0, .02]], 'bike')]);
+  expect(a.km).toBe(1.1);
+  expect(urls[0].startsWith(FOSSGIS.walk)).toBe(true); expect(urls[1].startsWith(FOSSGIS.bike)).toBe(true);
+  expect(at[1] - at[0]).toBeGreaterThan(30);
+  await provider.route([[0, 0], [0, .01]], 'walk');
+  expect(urls).toHaveLength(2);
+  // 1.8 km in 193 s is a car, whatever the URL says.
+  const car = osrm({ intervalMs: 0, fetch: (async () => answer(1823, 192.6)) as unknown as typeof fetch });
+  await expect(car.route([[0, 0], [0, .01]], 'walk')).rejects.toThrow('another travel mode');
+  const down = osrm({ intervalMs: 0, fetch: (async () => new Response('', { status: 503 })) as unknown as typeof fetch });
+  await expect(down.route([[0, 0], [0, .01]], 'walk')).rejects.toThrow('503');
+});
+test('search merges providers and survives a failing one', async () => {
+  const find = createSearch([
+    { id: 'a', search: () => [m('x', 1, 2, { country: 'US', region: 'Illinois' })] },
+    { id: 'b', search: async () => { throw Error('offline'); } },
+    { id: 'c', search: async () => [m('x', 1, 2), m('y', 3, 4)] },
+  ]);
+  const { places, failed } = await find('spr');
+  expect(places.map(p => p.id)).toEqual(['x', 'y']); expect(failed).toEqual(['b']);
+  expect(placeContext(places[0])).toBe('Illinois, United States');
+  expect((await find('-9.1, 38.7')).places[0].coordinates).toEqual([-9.1, 38.7]);
+});
+test('undo groups typing and drops redo after a new edit', () => {
+  const s = createStore(0);
+  s.commit(1, 'label'); s.commit(2, 'label'); s.seal(); s.commit(3, 'label');
+  s.undo(); expect(s.get()).toBe(2); s.undo(); expect(s.get()).toBe(0);
+  s.redo(); expect(s.get()).toBe(2); s.commit(9); expect(s.canRedo()).toBe(false);
+});
+test('clusters lose no object and keep the selected one separate', () => {
+  const pins = Array.from({ length: 200 }, (_, i) => ({ id: String(i), lat: i % 10, lng: i % 20, x: i % 40, y: i % 30 }));
+  const a = clusterPins(pins, 1, '7'), b = screenClusters(pins, 30, '7');
+  expect(a.reduce((n, c) => n + c.count, 0)).toBe(200); expect(a.find(c => c.id === '7')?.count).toBe(1);
+  expect(b.reduce((n, c) => n + c.members.length, 0)).toBe(200); expect(b.find(c => c.anchor.id === '7')?.members).toHaveLength(1);
+});
+test('atlases resolve countries at both detail levels', async () => {
+  const fine = readAtlas(await Bun.file(import.meta.dir + '/../data/countries-50m.json').json());
+  for (const [id, at] of [['620', [-8, 39.5]], ['643', [100, 62]], ['242', [178, -17.8]], ['010', [20, -80]]] as [string, Point][])
+    expect(pieceAt(fine.pieces, at)?.id).toBe(id);
+  expect(pieceAt(coarseAtlas().pieces, [-3.7, 40.4])?.name).toBe('Spain');
+  expect(pieceAt(coarseAtlas().pieces, [-40, 30])).toBeUndefined();
+});
+test('marker text stays readable and tile failures need three misses in a row', () => {
+  for (const p of [LIGHT, DARK]) for (const c of [p.pinCity, p.pinPlace, p.pinSaved, p.pinSelected]) expect(contrast(inkOn(c), c)).toBeGreaterThan(4.5);
+  const h = new TileHealth();
+  expect([h.failed(), h.failed()]).toEqual([false, false]); h.loaded();
+  expect([h.failed(), h.failed(), h.failed()]).toEqual([false, false, true]);
+});

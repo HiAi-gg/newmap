@@ -2,7 +2,7 @@
 import argparse, hashlib, io, json, os, pathlib, tarfile, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent
-LICENSES = {"cities.json": "GeoNames CC BY 4.0", "countries-110m.json": "Natural Earth public domain"}
+LICENSES = {"cities.json": "GeoNames CC BY 4.0", "admin1.json": "GeoNames CC BY 4.0", "countries-110m.json": "Natural Earth public domain"}
 def digest(b):
     return hashlib.sha256(b).hexdigest()
 
@@ -17,10 +17,13 @@ def inspect(files):
             raise ValueError(f"invalid city {key}")
         ids.add(key)
         codes.add(code)
+    regions = json.loads(files["admin1.json"])
+    if len(regions["index"]) != len(cities) or not all(0 <= i < len(regions["names"]) for i in regions["index"]):
+        raise ValueError("region index does not match the cities")
     areas = shapes["objects"]["countries"]["geometries"]
     if not ids or not areas or not shapes["arcs"] or shapes["type"] != "Topology":
         raise ValueError("empty or invalid atlas")
-    return {"format": 1, "mapVersions": [1], "cities": len(ids), "countryCodes": len(codes),
+    return {"format": 2, "mapVersions": [1], "cities": len(ids), "countryCodes": len(codes),
             "areas": len(areas), "licenses": LICENSES, "sha256": {k:digest(files[k]) for k in LICENSES}}, ids
 
 def pack(path, version):

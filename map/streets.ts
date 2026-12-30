@@ -1,0 +1,349 @@
+import type * as MapLibreNS from 'maplibre-gl';
+import { screenClusters } from './cluster';
+import { ICONS, type IconName } from './icons';
+import { stopLabelOffsets } from './labels';
+import { inkOn, palette as defaultPalette, type MapPalette, type MapThemeMode } from './palette';
+import { TileHealth } from './viewport';
+
+export interface StreetMarker {
+  id: string; lat: number; lng: number; label: string;
+  order?: number;
+  kind?: 'city' | 'stop' | 'place' | 'saved';
+  selected?: boolean;
+  color?: string; icon?: IconName;
+  /** Permanent text next to the marker. */
+  caption?: string;
+}
+export interface StreetLine { id: string; path: [number, number][]; color?: string; width?: number; dashed?: boolean }
+export interface StreetArea { id: string; rings: [number, number][][]; color?: string; opacity?: number }
+export interface StreetSource {
+  /** Host supplied MapLibre GL JS 5 module. */
+  load: () => Promise<unknown>;
+  /** Style JSON address for each theme. Pick a provider whose terms you accept. */
+  style: (mode: MapThemeMode) => string;
+  attribution: string;
+  palette?: (mode: MapThemeMode) => MapPalette;
+  /** Recolour the loaded style. Receives the MapLibre map. */
+  decorate?: (map: any, mode: MapThemeMode, palette: MapPalette) => void;
+  /** Prefix for CSS classes, sources and layers. Default nm. */
+  prefix?: string;
+  font?: string;
+}
+export interface StreetMapOptions extends StreetSource {
+  container: HTMLElement;
+  center: [number, number]; zoom: number; pitch?: number;
+  theme: MapThemeMode;
+  markers: StreetMarker[];
+  routeCoordinates?: [number, number][];
+  /** Merge crowded markers into counted badges instead of hiding them. */
+  cluster?: boolean;
+  draggable?: boolean;
+  controls?: boolean;
+  /** Set false only when the host shows the provider credit itself. */
+  credit?: boolean;
+  onSelectMarker?: (id: string) => void;
+  onMoveMarker?: (id: string, lng: number, lat: number) => void;
+  onClick?: (lng: number, lat: number) => void;
+  onZoomChange?: (zoom: number, center: [number, number]) => void;
+  onError?: () => void;
+  onReady?: () => void;
+}
+export interface StreetMapHandle {
+  setTheme(theme: MapThemeMode): void;
+  setMarkers(markers: StreetMarker[]): void;
+  /** One emphasised road route. */
+  setRoute(coordinates: [number, number][] | null): void;
+  setLines(lines: StreetLine[]): void;
+  setAreas(areas: StreetArea[]): void;
+  setTraveler(point: [number, number] | null, color?: string): void;
+  flyTo(lng: number, lat: number, zoom?: number): void;
+  jumpTo(lng: number, lat: number, zoom?: number): void;
+  zoomBy(delta: number): void;
+  setPitch(pitch: number): void;
+  fitMarkers(markers: { lng: number; lat: number }[], animate?: boolean, padding?: Padding): void;
+  resize(): void;
+  dispose(): void;
+}
+export type Padding = number | { top: number; right: number; bottom: number; left: number };
+
+/** OpenFreeMap needs no key or account. Tile requests reveal the viewed area and IP to that host. */
+export const openFreeMap = (load: () => Promise<unknown>, extra: Partial<StreetSource> = {}): StreetSource => ({
+  load,
+  style: mode => 'https://tiles.openfreemap.org/styles/' + (mode === 'dark' ? 'dark' : 'positron'),
+  attribution: 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
+  decorate: tintOpenMapTiles,
+  ...extra,
+});
+
+export async function createStreetMap(opts: StreetMapOptions): Promise<StreetMapHandle | null> {
+  if (typeof window === 'undefined') return null;
+  let gl: typeof MapLibreNS;
+  try { gl = await opts.load() as typeof MapLibreNS; } catch { opts.onError?.(); return null; }
+
+  const prefix = opts.prefix ?? 'nm', paint = opts.palette ?? defaultPalette;
+  const reduced = (ms: number) => matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : ms;
+  let theme = opts.theme, markers = opts.markers, lines: StreetLine[] = [], areas: StreetArea[] = [];
+  let road = opts.routeCoordinates ?? null;
+  let styleReady = false, stopped = false, disposed = false;
+  let map: MapLibreNS.Map;
+  try {
+    map = new gl.Map({
+      container: opts.container, style: opts.style(theme), center: opts.center, zoom: opts.zoom,
+      pitch: opts.pitch ?? 42, bearing: opts.pitch === 0 ? 0 : -12, attributionControl: opts.credit === false ? false : { compact: true },
+    });
+  } catch { opts.onError?.(); return null; }
+  if (opts.controls !== false) map.addControl(new gl.NavigationControl({ visualizePitch: true }), 'top-right');
+
+  const health = new TileHealth();
+  function fail() {
+    if (disposed || stopped) return;
+    stopped = true; clearTimeout(startup); opts.onError?.();
+  }
+  let startup = setTimeout(fail, 12000);
+  map.on('webglcontextlost', fail);
+  map.once('load', () => {
+    if (disposed || stopped) return;
+    clearTimeout(startup); opts.onReady?.();
+  });
+
+  const collection = (features: object[]) => ({ type: 'FeatureCollection' as const, features }) as never;
+  function put(id: string, data: never) {
+    const source = map.getSource(id) as MapLibreNS.GeoJSONSource | undefined;
+    if (source) source.setData(data); else map.addSource(id, { type: 'geojson', data });
+  }
+  const round = { 'line-join': 'round', 'line-cap': 'round' } as const;
+  function paintShapes() {
+    if (!styleReady || disposed) return;
+    const p = paint(theme);
+    try {
+      put(prefix + '-areas', collection(areas.map(a => ({ type: 'Feature', properties: { color: a.color ?? p.routeLine, opacity: a.opacity ?? .28 }, geometry: { type: 'Polygon', coordinates: a.rings } }))));
+      put(prefix + '-lines', collection(lines.filter(l => l.path.length > 1).map(l => ({ type: 'Feature', properties: { color: l.color ?? p.routeLine, width: l.width ?? 4, dashed: !!l.dashed }, geometry: { type: 'LineString', coordinates: unwrap(l.path) } }))));
+      put(prefix + '-walking-route', collection(road && road.length > 1 ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: road } }] : []));
+      if (!map.getLayer(prefix + '-area-fill')) {
+        const above = map.getStyle().layers.find(l => l.type === 'symbol')?.id;
+        map.addLayer({ id: prefix + '-area-fill', type: 'fill', source: prefix + '-areas', paint: { 'fill-color': ['get', 'color'], 'fill-opacity': ['get', 'opacity'] } }, above);
+        map.addLayer({ id: prefix + '-area-line', type: 'line', source: prefix + '-areas', paint: { 'line-color': ['get', 'color'], 'line-width': 1.5 } }, above);
+        map.addLayer({ id: prefix + '-line-case', type: 'line', source: prefix + '-lines', layout: round, paint: { 'line-color': p.routeGlow, 'line-width': ['+', ['get', 'width'], 4] } });
+        map.addLayer({ id: prefix + '-line', type: 'line', source: prefix + '-lines', layout: round, filter: ['!', ['get', 'dashed']], paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'width'] } });
+        map.addLayer({ id: prefix + '-line-dashed', type: 'line', source: prefix + '-lines', layout: round, filter: ['get', 'dashed'], paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'width'], 'line-dasharray': [.4, 2] } });
+        map.addLayer({ id: prefix + '-walking-route-glow', type: 'line', source: prefix + '-walking-route', layout: round, paint: { 'line-color': p.routeGlow, 'line-width': 9, 'line-blur': 3 } });
+        map.addLayer({ id: prefix + '-walking-route-line', type: 'line', source: prefix + '-walking-route', layout: round, paint: { 'line-color': p.routeLine, 'line-width': 4 } });
+      }
+    } catch { /* A style swap is running. style.load paints again. */ }
+  }
+
+  const attached: MapLibreNS.Marker[] = [];
+  const stops: { item: StreetMarker; button: HTMLButtonElement; line: HTMLSpanElement }[] = [];
+  let traveler: MapLibreNS.Marker | undefined, dragging = false;
+
+  function positionStops() {
+    if (disposed || stops.length < 2) return;
+    const offsets = stopLabelOffsets(stops.map(({ item }) => map.project([item.lng, item.lat])), opts.container.clientWidth, opts.container.clientHeight);
+    for (const [i, { button, line }] of stops.entries()) {
+      // MapLibre owns transform. translate moves only the button and leaves its leader at the true position.
+      const { x, y } = offsets[i], distance = Math.hypot(x, y);
+      button.style.translate = distance ? x + 'px ' + y + 'px' : '';
+      line.hidden = !distance;
+      if (distance) {
+        line.style.width = distance - 14 + 'px';
+        line.style.transform = 'rotate(' + Math.atan2(-y, -x) + 'rad) translateX(14px)';
+      }
+    }
+  }
+
+  function pin(item: StreetMarker, p: MapPalette) {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = prefix + '-street-pin';
+    el.title = item.label;
+    el.setAttribute('aria-label', item.label);
+    el.dataset.stopId = item.id;
+    if (item.selected) el.dataset.selected = 'true';
+    const fill = item.selected && !item.color ? p.pinSelected : item.color ?? (item.kind === 'saved' ? p.pinSaved : item.kind === 'place' ? p.pinPlace : p.pinCity);
+    const ink = inkOn(fill, opts.palette ? '#151023' : undefined, opts.palette ? '#fff7ed' : undefined);
+    el.style.cssText = 'min-width:28px;height:28px;padding:0 7px;border-radius:999px;background:' + fill + ';color:' + ink +
+      ';border:2px solid ' + p.pinStroke + ';font:800 12px/1 ' + (opts.font ?? 'system-ui,sans-serif') +
+      ';box-shadow:0 4px 12px rgba(0,0,0,.32);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;' +
+      (item.selected ? 'transform:scale(1.22);z-index:10;' : '');
+    if (item.icon) {
+      el.style.padding = '0';
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS(svg.namespaceURI, 'path');
+      svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', '16'); svg.setAttribute('height', '16'); svg.setAttribute('aria-hidden', 'true');
+      path.setAttribute('d', ICONS[item.icon]); path.setAttribute('fill', 'currentColor'); path.setAttribute('fill-rule', 'evenodd');
+      svg.append(path); el.append(svg);
+    } else el.textContent = item.order != null ? String(item.order) : '•';
+    if (item.caption) {
+      const text = document.createElement('span');
+      text.textContent = item.caption; text.setAttribute('aria-hidden', 'true');
+      text.style.cssText = 'position:absolute;left:calc(100% + 5px);white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis;pointer-events:none;font-weight:650;line-height:1.3;color:' +
+        p.labelText + ';text-shadow:' + ['1px 0', '-1px 0', '0 1px', '0 -1px', '0 0 4px'].map(s => s + (s.split(' ').length < 3 ? ' 0 ' : ' ') + p.labelHalo).join(',');
+      el.append(text);
+    }
+    return { el, fill };
+  }
+
+  function renderMarkers(list: StreetMarker[]) {
+    markers = list;
+    if (dragging || disposed) return;
+    stops.length = 0;
+    const focused = document.activeElement?.getAttribute?.('data-stop-id') ?? null;
+    while (attached.length) attached.pop()!.remove();
+    const p = paint(theme);
+    const crowded = list.length > 80, bounds = crowded ? map.getBounds() : null;
+    const visible: (StreetMarker & { x: number; y: number })[] = [];
+    for (const item of list) {
+      // Route stops are never culled.
+      if (bounds && !item.selected && item.kind !== 'stop' && !bounds.contains([item.lng, item.lat])) continue;
+      const { x, y } = map.project([item.lng, item.lat]);
+      visible.push({ ...item, x, y });
+    }
+    const stay = crowded ? visible.filter(v => v.selected || v.kind === 'stop') : visible;
+    const groups = [
+      ...stay.map(anchor => ({ anchor, members: [anchor] })),
+      ...(crowded ? screenClusters(visible.filter(v => !stay.includes(v)), opts.cluster ? 44 : 28) : []),
+    ];
+    for (const { anchor: item, members } of groups) {
+      if (opts.cluster && members.length > 1) {
+        const badge = document.createElement('button');
+        badge.type = 'button'; badge.className = prefix + '-street-cluster'; badge.textContent = String(members.length);
+        badge.setAttribute('aria-label', members.length + ' places. Zoom in');
+        badge.style.cssText = 'width:36px;height:36px;border-radius:50%;cursor:pointer;font:800 13px/1 system-ui,sans-serif;background:' + p.pinCity + ';color:' + inkOn(p.pinCity) + ';border:2px solid ' + p.pinStroke + ';box-shadow:0 0 0 5px color-mix(in srgb,' + p.pinCity + ' 28%,transparent)';
+        badge.onclick = event => { event.stopPropagation(); fitMarkers(members); };
+        attached.push(new gl.Marker({ element: badge }).setLngLat([item.lng, item.lat]).addTo(map));
+        continue;
+      }
+      const { el, fill } = pin(item, p);
+      if (item.kind === 'stop') {
+        const line = document.createElement('span');
+        line.hidden = true; line.setAttribute('aria-hidden', 'true');
+        line.style.cssText = 'position:absolute;left:50%;top:calc(50% - 1px);height:2px;pointer-events:none;transform-origin:left center;background:' + fill + ';box-shadow:0 0 0 1px ' + p.pinStroke;
+        el.append(line);
+        stops.push({ item, button: el, line });
+      }
+      el.addEventListener('click', event => { event.stopPropagation(); if (!moved) opts.onSelectMarker?.(item.id); });
+      const marker = new gl.Marker({ element: el, anchor: 'center', draggable: !!opts.draggable }).setLngLat([item.lng, item.lat]).addTo(map);
+      let moved = false;
+      if (opts.draggable) {
+        marker.on('dragstart', () => { dragging = moved = true; });
+        marker.on('dragend', () => {
+          dragging = false; setTimeout(() => { moved = false; });
+          const at = marker.getLngLat().wrap();
+          opts.onMoveMarker?.(item.id, at.lng, at.lat);
+        });
+      }
+      attached.push(marker);
+      if (focused && focused === item.id) el.focus({ preventScroll: true });
+    }
+    positionStops();
+  }
+
+  map.on('move', positionStops);
+  map.on('style.load', () => {
+    if (disposed || stopped) return;
+    styleReady = true;
+    try { opts.decorate?.(map, theme, paint(theme)); } catch { /* The provider style stays usable. */ }
+    paintShapes();
+  });
+  map.on('moveend', () => {
+    if (disposed) return;
+    if (markers.length > 80) renderMarkers(markers);
+    const c = map.getCenter().wrap();
+    opts.onZoomChange?.(map.getZoom(), [c.lng, c.lat]);
+  });
+  map.on('click', event => { const at = event.lngLat.wrap(); opts.onClick?.(at.lng, at.lat); });
+  map.on('idle', () => { if (styleReady) clearTimeout(startup); });
+  map.on('sourcedata', event => {
+    if (event.tile && event.sourceDataType === 'content' && !event.sourceId.startsWith(prefix + '-')) health.loaded();
+  });
+  map.on('error', event => {
+    if (disposed || stopped) return;
+    if (!styleReady || ('tile' in event && event.tile && health.failed())) fail();
+  });
+  renderMarkers(markers);
+
+  function fitMarkers(list: { lng: number; lat: number }[], animate = true, padding: Padding = 56) {
+    if (!list.length) return;
+    const duration = animate ? reduced(500) : 0;
+    if (list.length === 1) { map.flyTo({ center: [list[0].lng, list[0].lat], zoom: 15, duration }); return; }
+    const bounds = new gl.LngLatBounds();
+    for (const [lng, lat] of unwrap(list.map(m => [m.lng, m.lat]))) bounds.extend([lng, lat]);
+    map.fitBounds(bounds, { padding, maxZoom: 15.8, duration });
+  }
+  return {
+    setTheme(next) {
+      if (next === theme || disposed) return;
+      theme = next; styleReady = false; health.loaded();
+      clearTimeout(startup); startup = setTimeout(fail, 12000);
+      renderMarkers(markers);
+      map.setStyle(opts.style(next));
+    },
+    setMarkers: renderMarkers,
+    setRoute(next) { road = next; paintShapes(); },
+    setLines(next) { lines = next; paintShapes(); },
+    setAreas(next) { areas = next; paintShapes(); },
+    setTraveler(point, color) {
+      if (!point) { traveler?.remove(); traveler = undefined; return; }
+      if (!traveler) {
+        const dot = document.createElement('span');
+        dot.setAttribute('aria-hidden', 'true');
+        dot.style.cssText = 'width:18px;height:18px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 9px #0007;z-index:20;pointer-events:none;background:' + (color ?? paint(theme).arcEnd);
+        traveler = new gl.Marker({ element: dot }).setLngLat(point).addTo(map);
+      }
+      traveler.setLngLat(point);
+    },
+    flyTo(lng, lat, zoom) { map.flyTo({ center: [lng, lat], ...(zoom === undefined ? {} : { zoom }), duration: reduced(600) }); },
+    jumpTo(lng, lat, zoom) { map.jumpTo({ center: [lng, lat], ...(zoom === undefined ? {} : { zoom }) }); },
+    zoomBy(delta) { map.easeTo({ zoom: map.getZoom() + delta, duration: reduced(250) }); },
+    setPitch(pitch) { map.easeTo({ pitch, duration: reduced(350) }); },
+    fitMarkers,
+    resize() { map.resize(); },
+    dispose() {
+      if (disposed) return;
+      disposed = true; clearTimeout(startup);
+      while (attached.length) attached.pop()!.remove();
+      traveler?.remove(); map.remove();
+    },
+  };
+}
+
+/** Continue past ±180 instead of drawing across the whole world. */
+export function unwrap(path: [number, number][]): [number, number][] {
+  let shift = 0;
+  return path.map(([lng, lat], i) => {
+    if (i) { const step = lng - path[i - 1][0]; if (step > 180) shift -= 360; else if (step < -180) shift += 360; }
+    return [lng + shift, lat];
+  });
+}
+
+/** Paint an OpenMapTiles based style with palette tokens and extrude buildings. */
+export function tintOpenMapTiles(map: any, mode: MapThemeMode, p: MapPalette, prefix = 'nm') {
+  const style = map.getStyle();
+  if (!style?.layers) return;
+  const set = (id: string, key: string, value: unknown) => { try { map.setPaintProperty(id, key, value); } catch { /* unsupported */ } };
+  let source: string | undefined, symbol: string | undefined;
+  for (const layer of style.layers as { id: string; type: string; source?: string; 'source-layer'?: string }[]) {
+    const id = layer.id.toLowerCase();
+    if (layer['source-layer'] === 'building') source ??= layer.source;
+    if (layer.type === 'symbol') symbol ??= layer.id;
+    if (layer.type === 'background') set(layer.id, 'background-color', p.land);
+    else if (layer.type === 'fill' && id.includes('water')) set(layer.id, 'fill-color', p.ocean);
+    else if (layer.type === 'fill' && /park|wood|grass|landcover/.test(id)) set(layer.id, 'fill-color', p.park);
+    else if (layer.type === 'fill' && id.includes('building')) {
+      set(layer.id, 'fill-color', p.buildingBase); set(layer.id, 'fill-outline-color', p.buildingAccent);
+    }
+  }
+  if (!source) source = Object.keys(style.sources ?? {}).find(k => k.includes('openmaptiles') || k.includes('planet'));
+  const id = prefix + '-3d-buildings';
+  if (!source || map.getLayer(id)) return;
+  try {
+    map.addLayer({
+      id, source, 'source-layer': 'building', type: 'fill-extrusion', minzoom: 13.5,
+      paint: {
+        'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 12], 0, p.buildingBase, 60, p.buildingAccent],
+        'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 13.5, 0, 14.5, ['coalesce', ['get', 'render_height'], 10]],
+        'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+        'fill-extrusion-opacity': .7,
+      },
+    }, symbol);
+  } catch { /* Flat buildings remain. */ }
+}
