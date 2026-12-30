@@ -1,5 +1,10 @@
 # NewMap releases
 
+## 1.0.0-rc.2
+
+Optional PostgreSQL map store and transactional UUID-preserving import. The default viewer remains stateless.
+
+
 ## 0.3.0-rc.1
 - Added the SVG engine, two-map demo and a separate local personal map renderer.
 

@@ -14,5 +14,5 @@ if __name__ == "__main__":
         info.size = len(payload)
         archive.addfile(info, io.BytesIO(payload))
         for path in [Path("LICENSE"), Path("NOTICE"), *sorted(Path("dist").rglob("*"))]:
-            if path.name in {"LICENSE", "NOTICE"} or (path.name.endswith((".mjs", ".d.ts")) and ".test." not in path.name):
+            if path.name in {"LICENSE", "NOTICE"} or (path.name.endswith((".mjs", ".d.ts")) and ".test." not in path.name and path.name != "storage.d.ts"):
                 archive.add(path, "package/" + str(path))

@@ -14,7 +14,7 @@ bun run build
 bun start
 ```
 
-Open [the viewer](http://127.0.0.1:48591/) or open dist/index.html directly. The small index.html searches three example cities when opened as a file. Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.1/offline.html) for the full offline index. Both offline.html and the local server search 237,395 GeoNames settlements, with prefix matching, an optional country filter and a limited alias list. City coverage and search languages are incomplete. No live geocoder is required.
+Open [the viewer](http://127.0.0.1:48591/) or open dist/index.html directly. The small index.html searches three example cities when opened as a file. Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.2/offline.html) for the full offline index. Both offline.html and the local server search 237,395 GeoNames settlements, with prefix matching, an optional country filter and a limited alias list. City coverage and search languages are incomplete. No live geocoder is required.
 
 ## Embed via JavaScript
 
@@ -84,7 +84,7 @@ returns immediately and preserves the selected stop. No tile server is enabled b
 
 ## Try an example
 
-Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.1/offline.html)
+Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.2/offline.html)
 and one file from [examples](examples). Open the viewer, choose the file and
 check the numbered stops, shaded areas or route. Export JSON to keep your edits.
 
@@ -103,8 +103,8 @@ Only include public data. A public integration URL is optional.
 
 ## Local place indexes
 
-Download [airports.json](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.1/airports.json)
-or [regions.json](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.1/regions.json).
+Download [airports.json](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.2/airports.json)
+or [regions.json](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.2/regions.json).
 Choose Local search pack in the viewer. Try HND, Португалия or Bavaria in the
 corresponding pack. Clear the pack to restore city search. Enter longitude,
 latitude directly for a pin. No file is uploaded. Region points represent
@@ -122,8 +122,8 @@ python3 region_pack.py ne_10m_admin_0_countries.zip ne_10m_admin_1_states_provin
 
 ## Projection engine
 
-Download [demo.html](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.1/demo.html)
-and [engine.mjs](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.1/engine.mjs)
+Download [demo.html](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.2/demo.html)
+and [engine.mjs](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.2/engine.mjs)
 to one folder. Serve it over local HTTP and open demo.html. Both maps have
 independent state. Restart one to release its event handlers and animation.
 The default background is bundled. No tile server or telemetry is required.
@@ -169,3 +169,36 @@ Run bun install --frozen-lockfile, bun run check, bun test, bun run build
 and python3 -B -m unittest test_atlas before submitting changes.
 To test MCP, start the service, then in qa run bun install --frozen-lockfile
 and bun client.ts http://127.0.0.1:48591/mcp.
+
+## Optional owner-managed PostgreSQL storage
+
+The default viewer and server remain stateless. For persistent writes, use
+the source checkout on your backend. Install with bun install --frozen-lockfile.
+Apply storage.sql once to an empty dedicated database in a single transaction.
+Existing v1 databases with these three tables need no schema change.
+
+```ts
+import postgres from 'postgres'
+import { drizzle } from 'drizzle-orm/postgres-js'
+import { mapStore } from './storage'
+
+const client = postgres(process.env.DATABASE_URL!)
+const db = drizzle(client)
+const store = mapStore(db)
+const map = await store.createMap({title:'Portugal'})
+await store.addMarker(map.id, {name:'Porto',lon:-8.61,lat:41.15})
+const snapshot = await store.getMap(map.id)
+await client.end()
+```
+
+Use configureMap, addRoute, removeMarker, removeRoute, getMap, listMaps and
+deleteMap behind your own authorization checks. This is a trusted server module.
+It provides no tenant isolation. Never send DB credentials to browsers or agents.
+Use a single writer. Export getMap(id) as JSON, freeze edits and restore with
+await restoreMap(destinationDb, snapshot) from ./storage on the destination. UUIDs and the
+stored path are preserved. Timestamps are assigned on import. Invalid or conflicting
+objects abort the transaction. Compare the geometry, flags, labels and object IDs
+before switching traffic. Keep the original read-only until verification completes.
+For rollback after new writes, reconcile those writes before changing stores.
+The hosted adapter uses the same tables throughout, so switching code requires
+no copy. Run bash qa/storage.sh on a local peer-authenticated PostgreSQL test host.
