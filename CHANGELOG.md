@@ -1,5 +1,20 @@
 # NewMap releases
 
+## 1.2.0
+
+A new Studio. The map fills the screen, with one panel for places, layers and look.
+
+- Start from a blank map or eight examples: a trip, a city walk, sights, an event, homes, offices, visited countries and statistics.
+- Add places by search, coordinates or a click. Drag markers, reorder the list, and edit names, notes, dates, colors, icons and links. Undo and redo cover every edit.
+- Join places by plane, line or real walking, cycling and driving roads.
+- Drafts save on this device. Import CSV with common column names, GeoJSON or NewMap JSON, and link a public file that refreshes a layer.
+- Share a link, an iframe, a NewMap file, GeoJSON or an image. Integrate shows code for JavaScript, React, Svelte, REST, MCP and self-hosting.
+- Phones get a resizable sheet instead of a side panel.
+- Studio asks before contacting a street, routing or data service.
+- SDK: `renderStill`, `toGeoJSON`, `map.animate`, `extent`, and `focus(id, { ifHidden })`.
+- Fixed: plain markers without a number or icon did not show their names. Street names no longer cover pins or each other.
+- Opened links now show a clean viewer with Edit a copy.
+
 ## 1.1.1
 
 - A city's own name now ranks above the same word used as a translated name of another city. In 1.1.0 "Porto" returned Bordeaux first.

@@ -1,3 +1,4 @@
+import { captionSides } from './labels';
 import { expect, test } from 'bun:test';
 import { geoDistance } from 'd3-geo';
 import { passportProjection } from '../engine/personal';
@@ -6,7 +7,7 @@ import { compose, decode, draft, packLink, unpackLink, validate, type MapSpec } 
 import { coarseAtlas, pieceAt, readAtlas } from './atlas';
 import { clusterPins, screenClusters } from './cluster';
 import { fitView } from './create';
-import { routePath, routesOf, visibleMarkers } from './overview';
+import { atlasOverview, routePath, routesOf, visibleMarkers } from './overview';
 import { contrast, DARK, inkOn, LIGHT } from './palette';
 import { flightArc, FOSSGIS, osrm, track } from './routing';
 import { createSearch, placeContext } from './search';
@@ -133,4 +134,24 @@ test('marker text stays readable and tile failures need three misses in a row', 
   const h = new TileHealth();
   expect([h.failed(), h.failed()]).toEqual([false, false]); h.loaded();
   expect([h.failed(), h.failed(), h.failed()]).toEqual([false, false, true]);
+});
+
+test('street captions avoid pins, edges and each other', () => {
+  const at = (x: number, y: number, width = 100) => ({ x, y, width });
+  expect(captionSides([at(200, 200)], 400, 400)).toEqual(['right']);
+  expect(captionSides([at(200, 200), at(250, 200)], 400, 400)).toEqual(['left', 'right']);
+  expect(captionSides([at(380, 200)], 400, 400)).toEqual(['left']);
+  const pile = captionSides(Array.from({ length: 9 }, (_, i) => at(200 + (i % 3) * 30, 200 + Math.floor(i / 3) * 30)), 400, 400);
+  expect(pile).toContain(null); expect(pile.some(Boolean)).toBe(true);
+});
+
+test('a plain marker shows its name', () => {
+  const texts: string[] = [];
+  const ctx = new Proxy({} as Record<string, unknown>, {
+    get: (own, key) => key in own ? own[key as string] : key === 'fillText' ? (t: string) => texts.push(t) : key === 'measureText' ? (t: string) => ({ width: t.length * 7 }) : key === 'createLinearGradient' || key === 'createRadialGradient' ? () => ({ addColorStop() {} }) : () => undefined,
+    set: (own, key, value) => { own[key as string] = value; return true; },
+  }) as unknown as CanvasRenderingContext2D;
+  const spec = validate({ version: 1, markers: [{ id: 'a', label: 'Plain place', coordinates: [-9, 39] }] });
+  atlasOverview(() => ({ spec, palette: LIGHT, selected: '' })).draw(ctx, { width: 600, height: 400, mode: 'map', moving: false, view: { rotLng: -9, rotLat: 39, scale: 9, centerFlat: true } });
+  expect(texts).toContain('Plain place');
 });

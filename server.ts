@@ -166,11 +166,10 @@ if (import.meta.main) {
     "*/\n" +
     (await bundle("standalone"));
   const ui =
-    "/*" + licenses.replaceAll("*/", "* /") + "*/\n" + (await bundle("viewer"));
-  const page = (await Bun.file(import.meta.dir + "/index.html").text()).replace(
-    "/*APP*/",
-    () => ui.replaceAll(/<\/script/gi, "<\\/script"),
-  );
+    "/*" + licenses.replaceAll("*/", "* /") + "*/\n" + (await bundle("studio/app"));
+  const page = (await Bun.file(import.meta.dir + "/studio/index.html").text())
+    .replace("/*CSS*/", await Bun.file(import.meta.dir + "/studio/studio.css").text())
+    .replace("/*APP*/", () => ui.replaceAll(/<\/script/gi, "<\\/script"));
   const embedScript = (await bundle("embed")).replaceAll(/<\/script/gi,"<\\/script");
   const embedded = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>NewMap</title>
 <style>body{margin:0;font:14px system-ui}main{height:100dvh;overflow:hidden}output,footer{position:absolute;background:#fff;color:#123;padding:4px}output{top:0}footer{bottom:0;right:0;font-size:11px}</style>
@@ -182,8 +181,7 @@ if (import.meta.main) {
     const offline = page.replace('<script type="module">', () =>
       '<script id="offline-cities" type="application/json">' +
       `[${cities},${admin1},${aliases}]`.replaceAll("<", "\\u003c") + '</script><script type="module">'
-    ).replace("The offline demo searches Lisbon, Porto and Madrid. The server searches GeoNames.",
-      "Search uses the bundled GeoNames city index offline.");
+    );
     if (!offline.includes('id="offline-cities"')) throw Error("Missing offline index");
     await Bun.write("dist/offline.html", offline);
     await Bun.write("dist/newmap.mjs", sdk);

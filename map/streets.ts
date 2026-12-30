@@ -1,7 +1,7 @@
 import type * as MapLibreNS from 'maplibre-gl';
 import { screenClusters } from './cluster';
 import { ICONS, type IconName } from './icons';
-import { stopLabelOffsets } from './labels';
+import { captionSides, stopLabelOffsets } from './labels';
 import { inkOn, palette as defaultPalette, type MapPalette, type MapThemeMode } from './palette';
 import { TileHealth } from './viewport';
 
@@ -142,6 +142,7 @@ export async function createStreetMap(opts: StreetMapOptions): Promise<StreetMap
     for (const [i, { button, line }] of stops.entries()) {
       // MapLibre owns transform. translate moves only the button and leaves its leader at the true position.
       const { x, y } = offsets[i], distance = Math.hypot(x, y);
+      moved.set(stops[i].item.id, offsets[i]);
       button.style.translate = distance ? x + 'px ' + y + 'px' : '';
       line.hidden = !distance;
       if (distance) {
@@ -149,6 +150,25 @@ export async function createStreetMap(opts: StreetMapOptions): Promise<StreetMap
         line.style.transform = 'rotate(' + Math.atan2(-y, -x) + 'rad) translateX(14px)';
       }
     }
+  }
+
+  const moved = new Map<string, { x: number; y: number }>();
+  const captions: { item: StreetMarker; text: HTMLElement; width: number }[] = [];
+  const sides = {
+    right: 'left:calc(100% + 5px);top:50%;transform:translateY(-50%)', left: 'right:calc(100% + 5px);top:50%;transform:translateY(-50%)',
+    below: 'left:50%;top:calc(100% + 3px);transform:translateX(-50%)', above: 'left:50%;bottom:calc(100% + 3px);transform:translateX(-50%)',
+  };
+  /** Names never cover a pin or each other. Hidden names return when the map is zoomed in. */
+  function positionCaptions() {
+    if (disposed || !captions.length) return;
+    for (const c of captions) c.width ||= c.text.offsetWidth;
+    const order = [...captions].sort((a, b) => Number(!!b.item.selected) - Number(!!a.item.selected));
+    const chosen = captionSides(order.map(c => ({ ...map.project([c.item.lng, c.item.lat]), width: c.width })).map(({ x, y, width }, i) => { const by = moved.get(order[i].item.id); return { x: x + (by?.x ?? 0), y: y + (by?.y ?? 0), width }; }), opts.container.clientWidth, opts.container.clientHeight);
+    order.forEach(({ text }, i) => {
+      const side = chosen[i];
+      text.style.visibility = side ? '' : 'hidden';
+      if (side && text.dataset.side !== side) { text.style.cssText = text.style.cssText.replace(/(^|;)\s*(left|right|top|bottom|transform):[^;]*/g, '') + ';' + sides[side]; text.dataset.side = side; }
+    });
   }
 
   function pin(item: StreetMarker, p: MapPalette) {
@@ -177,7 +197,7 @@ export async function createStreetMap(opts: StreetMapOptions): Promise<StreetMap
       text.textContent = item.caption; text.setAttribute('aria-hidden', 'true');
       text.style.cssText = 'position:absolute;left:calc(100% + 5px);white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis;pointer-events:none;font-weight:650;line-height:1.3;color:' +
         p.labelText + ';text-shadow:' + ['1px 0', '-1px 0', '0 1px', '0 -1px', '0 0 4px'].map(s => s + (s.split(' ').length < 3 ? ' 0 ' : ' ') + p.labelHalo).join(',');
-      el.append(text);
+      el.append(text); captions.push({ item, text, width: 0 });
     }
     return { el, fill };
   }
@@ -185,7 +205,7 @@ export async function createStreetMap(opts: StreetMapOptions): Promise<StreetMap
   function renderMarkers(list: StreetMarker[]) {
     markers = list;
     if (dragging || disposed) return;
-    stops.length = 0;
+    stops.length = 0; captions.length = 0; moved.clear();
     const focused = document.activeElement?.getAttribute?.('data-stop-id') ?? null;
     while (attached.length) attached.pop()!.remove();
     const p = paint(theme);
@@ -234,10 +254,11 @@ export async function createStreetMap(opts: StreetMapOptions): Promise<StreetMap
       attached.push(marker);
       if (focused && focused === item.id) el.focus({ preventScroll: true });
     }
-    positionStops();
+    positionStops(); positionCaptions();
   }
 
   map.on('move', positionStops);
+  map.on('zoom', positionCaptions);
   map.on('style.load', () => {
     if (disposed || stopped) return;
     styleReady = true;
@@ -246,7 +267,7 @@ export async function createStreetMap(opts: StreetMapOptions): Promise<StreetMap
   });
   map.on('moveend', () => {
     if (disposed) return;
-    if (markers.length > 80) renderMarkers(markers);
+    if (markers.length > 80) renderMarkers(markers); else positionCaptions();
     const c = map.getCenter().wrap();
     opts.onZoomChange?.(map.getZoom(), [c.lng, c.lat]);
   });

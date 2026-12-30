@@ -16,6 +16,6 @@ export * from './map/labels';
 export * from './map/viewport';
 export * from './engine/personal';
 export { validate, draft, compose, decode, packLink, unpackLink, safeUrl, type MapSpec, type Marker, type Layer, type Route, type RouteMode, type View } from './spec';
-export { parseData, distanceKm, itinerary, type Point } from './layers';
+export { parseData, toGeoJSON, distanceKm, itinerary, type Point } from './layers';
 export { catalog, type City, type Place } from './catalog';
 export { searchPack, coordinateQuery } from './packs';

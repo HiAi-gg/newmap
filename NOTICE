@@ -643,3 +643,11 @@ https://www.naturalearthdata.com/about/terms-of-use/
 Portugal subdivisions extracted by portugal.py from Admin 1 (10m).
 Physical features converted to JSON from the NewMap 110m layer.
 Verify from the project root using sha256sum -c data/OVERLAYS.sha256.
+
+Studio templates: the walking route and the street previews contain
+information from OpenStreetMap, © OpenStreetMap contributors, ODbL 1.0
+(https://www.openstreetmap.org/copyright). The route was computed by OSRM on
+servers run by FOSSGIS. Previews use OpenFreeMap tiles and OpenMapTiles
+cartography. Renewable electricity shares, 2025: Ember and other sources,
+processed by Our World in Data, CC BY 4.0
+(https://ourworldindata.org/grapher/share-electricity-renewables).

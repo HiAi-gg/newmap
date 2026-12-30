@@ -155,7 +155,11 @@ export function atlasOverview(scene: () => Scene): OverviewRenderer {
       ...pinned.map(anchor => ({ anchor, members: [anchor] })),
       ...(clustering ? screenClusters(placed.filter(q => !pinned.includes(q)), 38) : []),
     ];
-    for (const { anchor: a } of groups) boxes.push([a.x - 13, a.y - 13, a.x + 13, a.y + 13]);
+    // Reserve what is really drawn. A larger box would push away the marker's own name.
+    for (const { anchor: a, members } of groups) {
+      const r = members.length > 1 || order.has(a.id) || a.marker.icon ? 13 : 7;
+      boxes.push([a.x - r, a.y - r, a.x + r, a.y + r]);
+    }
 
     // Names should not run along a route. A route is only a soft obstacle: see the second pass below.
     const trail: Box[] = [];
@@ -249,7 +253,8 @@ export function atlasOverview(scene: () => Scene): OverviewRenderer {
       if (l.size * scale * scale < .06) break;
       put(l.name, ...l.at, '600 ' + (scale > 4 ? 13 : 11) + 'px ' + FONT, false, .72);
     }
-    if (scale < 2.4 || !s.context) return;
+    // Country values are read against country names. City names would only cover the colors.
+    if (scale < 2.4 || !s.context || s.spec.values) return;
     const least = 9e6 / scale ** 1.45, max = f.width < 600 ? 16 : 40;
     let shown = 0;
     for (const [name, lng, lat, people, capital] of s.context) {

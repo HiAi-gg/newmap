@@ -1,0 +1,104 @@
+# SDK guide
+
+Install `newmap-sdk.tgz` from [the latest release](https://github.com/HiAi-gg/newmap/releases/latest) with `bun add ./newmap-sdk.tgz`, or copy `newmap.mjs` next to your page. Import from `@hiai-gg/newmap`, `@hiai-gg/newmap/map`, `@hiai-gg/newmap/engine` or `@hiai-gg/newmap/personal`.
+
+## createMap
+
+```html
+<div id="map" style="height:480px"></div>
+<script type="module">
+import { createMap } from './newmap.mjs'
+const map = createMap(document.querySelector('#map'), { document: {
+  version: 1, title: 'Iberia',
+  markers: [
+    { id: 'lis', label: 'Lisbon', coordinates: [-9.14, 38.72] },
+    { id: 'opo', label: 'Porto', coordinates: [-8.61, 41.15], icon: 'camera' },
+    { id: 'mad', label: 'Madrid', coordinates: [-3.70, 40.42], icon: 'museum' }
+  ],
+  routes: [{ id: 'trip', mode: 'flight', stops: ['lis', 'opo', 'mad'] }]
+}})
+map.play()
+</script>
+```
+
+That page makes no network requests beyond its own files. Everything else is optional:
+
+| Option | Effect |
+| --- | --- |
+| `detail`, `context` | Finer borders and city names from `data/countries-50m.json` and `data/context-cities.json` |
+| `streets: openFreeMap(maplibreFrom('./vendor'))` | Street map with your own copy of MapLibre |
+| `confirmStreets` | Ask the reader before the first tile request |
+| `globe` | Your WebGL globe instead of the built-in Canvas globe |
+| `theme`, `palette` | Light, dark or automatic colors, or your own |
+| `editable`, `onMoveMarker`, `onPoint`, `onSelect` | Build an editor |
+
+The returned object has update, select, focus, fit, getView, setView,
+setProjection, setTheme, streets, world, play, pause, seek, reset, image and
+destroy. Road routing is explicit: `await osrm().route(points, 'walk')` returns
+a path, distance, time and required credit to save in the route. The public
+routing servers allow light use of one request per second. Pass your own
+servers for more. See [examples/unified.html](../examples/unified.html).
+
+## The classic mount function
+
+Copy dist/newmap.mjs next to your HTML. Serve both files from one origin.
+
+```html
+<div id="travel"></div>
+<script type="module">
+import { mount, itinerary } from './newmap.mjs'
+const trip = itinerary([
+  { id: 'a', name: 'Lisbon', lon: -9.14, lat: 38.72 },
+  { id: 'b', name: 'Porto', lon: -8.61, lat: 41.15 }
+])
+const map = mount(document.querySelector('#travel'), {...trip, flight:true})
+map.play()
+</script>
+```
+
+Use map.update(spec), map.select(id), map.pause() and map.destroy(). Pass a third argument to mount to handle point selection by ID. parseData(text) reads MapSpec v1, CSV (lon,lat,label) or GeoJSON FeatureCollection (Point, LineString, Polygon and MultiPolygon). Country values use three-digit numeric codes as keys. Styles include light, night and heat. The route function accepts a caller-supplied path provider. Close stops use a schematic grid because the world atlas does not provide street-level precision. Great-circle distances are estimates. Studio is for overview maps, not turn-by-turn navigation.
+
+## Building blocks
+
+| Export | Use |
+| --- | --- |
+| `createMapController` | Camera and view switching without document drawing |
+| `createStore` | Undo and redo for documents |
+| `createSearch`, `httpSearch`, `catalog`, `searchPack` | Combine place sources |
+| `osrm` | Roads for walking, cycling and driving |
+| `parseData`, `toGeoJSON` | Import and export |
+| `renderStill` | One preview image without a live map |
+| `packLink`, `unpackLink` | Compressed links |
+
+## Optional streets
+
+Use `mountWithStreets(host, spec, onSelect)` for a world overview. Call
+`await map.streets(provider)` only when the user chooses the street view.
+The provider receives the current document, so use a trusted implementation.
+Its `open(node, data, selectedId, onSelect, signal)` should resolve after the
+first render with `{select, destroy}`, cancel work on abort and reject on
+failure. Set `provider.attribution` to the required credit. A failed or slow
+provider falls back to the overview after eight seconds. `map.world()`
+returns immediately and preserves the selected stop. No tile server is enabled by default.
+
+## Projection engine
+
+Download [demo.html](https://github.com/HiAi-gg/newmap/releases/latest/download/demo.html)
+and [engine.mjs](https://github.com/HiAi-gg/newmap/releases/latest/download/engine.mjs)
+to one folder. Serve it over local HTTP and open demo.html. Both maps have
+independent state. Restart one to release its event handlers and animation.
+The default background is bundled. No tile server or telemetry is required.
+
+Use createMapEngine(svg, viewport, state, hooks) as shown in the demo.
+Await engine.ready, then use set, lookAt, setAnnotations and destroy.
+Pass optional atlas and physical layer URLs only from trusted host configuration.
+The countrySubtitle callback lets the host provide its own statistics.
+Grid overlays are illustrative. No official endorsement is implied.
+
+## Private rendering
+
+Use personal.mjs for local canvas drawing, clustering and hit testing.
+It accepts coordinates in memory and has no authentication, storage, sharing,
+network or analytics client. Keep permissions, user sessions, data loading
+and revocation in your host application. Clear the canvas on session changes.
+Never place personal data in viewer links. See engine/personal.ts for input types.

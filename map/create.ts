@@ -84,6 +84,34 @@ export function fitView(points: Point[], width: number, height: number, mode: 'f
   return view;
 }
 
+/** Draw a document once, for previews and thumbnails. */
+export function renderStill(canvas: HTMLCanvasElement, document: MapSpec, options: { width: number; height: number; theme?: MapThemeMode; atlas?: Atlas; context?: Scene['context']; ratio?: number }) {
+  const spec = draft(document), { width, height } = options, ratio = options.ratio ?? 2;
+  const mode = spec.view?.projection === 'globe' ? 'globe' as const : 'map' as const;
+  const view = spec.view ? { lng: spec.view.center[0], lat: spec.view.center[1], scale: spec.view.zoom }
+    : fitView(extent(spec), width, height, 'flat', { top: 34, right: 34, bottom: 34, left: 34 }, 9000);
+  canvas.width = width * ratio; canvas.height = height * ratio;
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale(ratio, ratio);
+  atlasOverview(() => ({ spec, palette: palette(options.theme ?? (spec.style === 'night' ? 'dark' : 'light')), selected: '', atlas: options.atlas, context: options.context }))
+    .draw(ctx, { width, height, mode, moving: false, view: { rotLng: view.lng, rotLat: view.lat, scale: view.scale, centerFlat: true } });
+}
+
+/** Every coordinate that should stay visible. */
+export function extent(spec: MapSpec): Point[] {
+  const all: Point[] = [
+    ...visibleMarkers(spec).map(m => m.coordinates), ...(spec.lines ?? []).flat(), ...(spec.polygons ?? []).flat(2),
+    ...routesOf(spec).flatMap(r => r.path ?? []),
+  ];
+  const codes = Object.keys(spec.values ?? {});
+  if (!codes.length) return all;
+  if (codes.some(c => c.startsWith('PT-'))) return all.length ? all : codes.some(c => c === 'PT-20' || c === 'PT-30') ? [[-31.3, 32.4], [-6.2, 42.2]] : [[-9.6, 36.9], [-6.2, 42.2]];
+  // Frame the mainland of each valued country. Overseas parts would always force a world view.
+  const { labels, pieces } = coarseAtlas(), wanted = new Set(codes);
+  const main = labels.filter(l => wanted.has(l.id)).flatMap(l => pieceAt(pieces.filter(p => p.id === l.id), l.at) ?? []);
+  return [...all, ...main.flatMap(p => p.geometry.coordinates[0] as Point[])];
+}
+
 /** The unified NewMap 1.1 entry point. One document, one camera, any renderer. */
 export function createMap(host: HTMLElement, options: CreateMapOptions) {
   const doc = host.ownerDocument;
@@ -121,7 +149,12 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
       onMoveMarker: (id, lng, lat) => options.onMoveMarker?.(id, [lng, lat], true),
     })),
     onStreets(handle) { if (handle) syncStreets(handle); },
-    onTarget(target) { if (target.kind === 'marker') { choose(target.id); options.onSelect?.(target.id); } },
+    onTarget(target) {
+      if (target.kind === 'marker') { choose(target.id); options.onSelect?.(target.id); return; }
+      // A shaded country is still a place on the map.
+      if (selected) { choose(null); options.onSelect?.(null); }
+      options.onPoint?.([target.lng, target.lat]);
+    },
     onPoint({ lng, lat }) {
       if (selected) { choose(null); options.onSelect?.(null); }
       options.onPoint?.([lng, lat]);
@@ -208,7 +241,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
   function renderPanels() {
     root.dataset.theme = mode();
     const values = spec.values ?? {}, many = Object.keys(values).length > 0;
-    legend.hidden = !many || options.legend === false;
+    legend.hidden = !many || options.legend === false || new Set(Object.values(values)).size < 2;
     if (many) {
       const { min, max, ramp } = valueScale(values, mode()), bar = doc.createElement('i'), row = doc.createElement('span');
       bar.style.background = 'linear-gradient(90deg,' + ramp.map((c, i) => `${c} ${i * 20}% ${i * 20 + 20}%`).join() + ')';
@@ -243,21 +276,10 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
     renderCard(); controller.streets?.setMarkers(streetMarkers()); controller.invalidate();
   }
 
-  const points = (): Point[] => [
-    ...visibleMarkers(spec).map(m => m.coordinates), ...(spec.lines ?? []).flat(), ...(spec.polygons ?? []).flat(2),
-    ...routesOf(spec).flatMap(r => r.path ?? []),
-  ];
+  const points = () => extent(spec);
   const pad = () => { const p = options.padding ?? {}; const base = Math.min(56, root.clientWidth / 9); return { top: base + (p.top ?? 0), right: Math.max(base, options.controls === false ? 0 : 74) + (p.right ?? 0), bottom: base + (p.bottom ?? 0), left: base + (p.left ?? 0) }; };
   function fit(animate = true) {
-    let all = points();
-    const codes = Object.keys(spec.values ?? {});
-    if (!all.length && codes.some(c => c.startsWith('PT-'))) all = codes.some(c => c === 'PT-20' || c === 'PT-30') ? [[-31.3, 32.4], [-6.2, 42.2]] : [[-9.6, 36.9], [-6.2, 42.2]];
-    else if (codes.length && !codes.some(c => c.startsWith('PT-'))) {
-      // Frame the mainland of each valued country. Overseas parts would always force a world view.
-      const { labels, pieces } = coarseAtlas(), wanted = new Set(codes);
-      const main = labels.filter(l => wanted.has(l.id)).flatMap(l => pieceAt(pieces.filter(p => p.id === l.id), l.at) ?? []);
-      all = [...all, ...main.flatMap(p => p.geometry.coordinates[0] as Point[])];
-    }
+    const all = points();
     if (controller.state.mode === 'street' && controller.streets && all.length) {
       controller.streets.fitMarkers(all.map(([lng, lat]) => ({ lng, lat })), animate, pad());
       return;
@@ -275,9 +297,16 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
     controller.setMode(next === 'globe' ? 'globe' : 'map');
     if (next === 'globe' && controller.state.view.scale > 3) controller.animateTo({ lng: controller.state.view.rotLng, lat: controller.state.view.rotLat, scale: 1.1 });
   }
-  function focus(id: string) {
+  /** Bring a marker into view. With ifHidden the camera stays when the marker is already visible. */
+  function focus(id: string, { ifHidden = false } = {}) {
     const m = spec.markers.find(x => x.id === id);
     if (!m) return;
+    const s = controller.state;
+    if (ifHidden && s.mode !== 'street') {
+      const kind = s.mode === 'globe' ? 'orthographic' as const : 'equalEarth' as const, w = root.clientWidth, h = root.clientHeight, p = pad();
+      const at = projectedPoint(passportProjection(kind, w, h, s.view), kind, s.view, ...m.coordinates);
+      if (at && at.x > p.left / 2 && at.x < w - p.right / 2 && at.y > p.top / 2 && at.y < h - p.bottom / 2) return;
+    }
     if (controller.state.mode === 'street') controller.streets?.flyTo(...m.coordinates);
     else controller.animateTo({ lng: m.coordinates[0], lat: m.coordinates[1] });
   }
@@ -378,6 +407,8 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
     },
     setTheme(next: MapThemeMode | 'auto' | undefined) { theme = next; recolor(); },
     setPadding(next: CreateMapOptions['padding']) { options.padding = next; },
+    /** Move the camera to a point. zoom is the overview scale, 1 shows the whole world. */
+    animate: ([lng, lat]: Point, zoom?: number) => controller.animateTo({ lng, lat, scale: zoom }),
     streets, world,
     play: start, pause, reset, seek(value: number) { pause(); place(value); },
     /** Render the current overview, including the visible credit, to PNG. */
