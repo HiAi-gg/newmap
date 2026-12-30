@@ -1,4 +1,4 @@
-# NewMap
+<picture><source media="(prefers-color-scheme: dark)" srcset="brand/logo-dark.svg"><img src="brand/logo.svg" width="230" alt="NewMap"></picture>
 
 Make a map, share it as a link, or build it into your product. Free and open source, with no account, API key or tracking.
 

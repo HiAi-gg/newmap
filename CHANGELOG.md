@@ -1,5 +1,20 @@
 # NewMap releases
 
+## 1.7.0
+
+Borders as the United Nations shows them.
+
+- Crimea is drawn as part of Ukraine and the Golan Heights as part of Syria. Western Sahara is one separate territory. Northern Cyprus belongs to Cyprus and Somaliland to Somalia. Before, the map followed control on the ground.
+- Lines without a final agreement are dashed: Kosovo and Serbia, Western Sahara and Morocco, the line of control in Kashmir, Israel and Palestine, and Abyei.
+- Gaza is now on the detailed map.
+- `data/borders.ts` rebuilds both border files from Natural Earth. Country codes and the file format stay the same, so saved maps open as before. You can still pass another world-atlas file as `detail`.
+- Street maps come from OpenStreetMap and follow its own border rules.
+
+- **Travel icons.** A plane, person, bicycle, car, bus, train, ship or dot now moves along the route. The way of travel picks one, `route.icon` changes it, and Studio also takes your own picture. The picture is made small and saved inside the map.
+- **Street detail switches off.** Clearing the box in Studio closes the streets at once, and zooming in does not bring them back until you ask. Grouping of crowded places now also changes on an open street map, and hiding place names works on a map without places.
+- After a trip is reset, its slider returns to the start.
+- One NewMap mark for Studio, the guide and the website. `brand/mark.ts` draws it.
+
 ## 1.6.0
 
 Equal Earth and Mercator side by side, a map with names, and routes that follow roads.

@@ -36,3 +36,7 @@ Run `bun test` and `bun run build` inside the staged checkout with dependencies
 already installed. Switch the deployment to that release and restart its server.
 Keep the previous release for rollback. Existing author documents remain separate.
 The self-contained HTML includes its background at build time.
+
+## Borders
+
+Borders follow the position of the United Nations, not control on the ground. Crimea is part of Ukraine, the Golan Heights part of Syria, and Western Sahara a separate territory. Lines without a final agreement are dashed. `bun data/borders.ts` rebuilds the files from Natural Earth. To show another view, pass your own world-atlas TopoJSON as `detail`. Street tiles come from OpenStreetMap and have their own rules.

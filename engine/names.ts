@@ -9,9 +9,9 @@ export interface MapNames { countries: NameLabel[]; cities?: CityRow[]; towns?: 
 const NAMES: Record<string, string> = {
   'Antigua and Barb.': 'Antigua and Barbuda', 'Ashmore and Cartier Is.': 'Ashmore and Cartier Islands', 'Bosnia and Herz.': 'Bosnia and Herzegovina', 'Br. Indian Ocean Ter.': 'British Indian Ocean Territory',
   'British Virgin Is.': 'British Virgin Islands', 'Cayman Is.': 'Cayman Islands', 'Central African Rep.': 'Central African Republic', Congo: 'Republic of the Congo', 'Cook Is.': 'Cook Islands',
-  'Dem. Rep. Congo': 'DR Congo', 'Dominican Rep.': 'Dominican Republic', 'Eq. Guinea': 'Equatorial Guinea', 'Faeroe Is.': 'Faroe Islands', 'Falkland Is.': 'Falkland Islands', 'Fr. Polynesia': 'French Polynesia',
+  'Dem. Rep. Congo': 'DR Congo', 'Dominican Rep.': 'Dominican Republic', 'Eq. Guinea': 'Equatorial Guinea', 'Faeroe Is.': 'Faroe Islands', 'Falkland Is.': 'Falkland Islands (Malvinas)', 'Fr. Polynesia': 'French Polynesia',
   'Fr. S. Antarctic Lands': 'French Southern Lands', 'Heard I. and McDonald Is.': 'Heard and McDonald Islands', 'Indian Ocean Ter.': 'Christmas and Cocos Islands', Macedonia: 'North Macedonia', 'Marshall Is.': 'Marshall Islands',
-  'N. Cyprus': 'Northern Cyprus', 'N. Mariana Is.': 'Northern Mariana Islands', 'Pitcairn Is.': 'Pitcairn Islands', 'S. Geo. and the Is.': 'South Georgia', 'S. Sudan': 'South Sudan', 'Solomon Is.': 'Solomon Islands',
+  'N. Mariana Is.': 'Northern Mariana Islands', 'Pitcairn Is.': 'Pitcairn Islands', 'S. Geo. and the Is.': 'South Georgia', 'S. Sudan': 'South Sudan', 'Solomon Is.': 'Solomon Islands',
   'St-Barthélemy': 'Saint Barthélemy', 'St-Martin': 'Saint Martin', 'St. Kitts and Nevis': 'Saint Kitts and Nevis', 'St. Pierre and Miquelon': 'Saint Pierre and Miquelon', 'St. Vin. and Gren.': 'Saint Vincent and the Grenadines',
   'São Tomé and Principe': 'São Tomé and Príncipe', Turkey: 'Türkiye', 'Turks and Caicos Is.': 'Turks and Caicos Islands', 'U.S. Virgin Is.': 'U.S. Virgin Islands', 'United States of America': 'United States', Vatican: 'Vatican City',
   'W. Sahara': 'Western Sahara', 'Wallis and Futuna Is.': 'Wallis and Futuna', eSwatini: 'Eswatini', Åland: 'Åland Islands',
@@ -20,6 +20,9 @@ const NAMES: Record<string, string> = {
 export const ISLANDS: NameLabel[] = [{ id: '798', name: 'Tuvalu', at: [179.2, -8.52], size: 6e-7 }];
 /** Outlines that are not the name of a country or territory. */
 export const UNNAMED = new Set(['Siachen Glacier']);
+/** Borders without a final agreement, stored beside the countries by data/borders.ts. Other world-atlas files have none. */
+export const openBorders = (topology: unknown): GeoJSON.MultiLineString =>
+  (topology as { disputed?: GeoJSON.MultiLineString }).disputed ?? { type: 'MultiLineString', coordinates: [] };
 export const displayName = (raw: string) => NAMES[raw] ?? raw;
 
 /** One label per country, on its largest part, largest first. */

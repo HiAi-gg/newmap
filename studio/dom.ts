@@ -1,4 +1,4 @@
-import { ICONS } from '../map/icons';
+import { ICONS, TRAVEL } from '../map/icons';
 import { UI } from './ui-icons';
 type Child = Node | string | false | null | undefined;
 type Props = Record<string, unknown>;
@@ -18,7 +18,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
 const NS = 'http://www.w3.org/2000/svg';
 export function icon(name: string, into: SVGSVGElement = document.createElementNS(NS, 'svg')) {
   const path = document.createElementNS(NS, 'path');
-  path.setAttribute('d', UI[name] ?? ICONS[name as keyof typeof ICONS] ?? '');
+  path.setAttribute('d', UI[name] ?? ICONS[name as keyof typeof ICONS] ?? TRAVEL[name as keyof typeof TRAVEL] ?? '');
   into.setAttribute('viewBox', '0 0 24 24'); into.setAttribute('class', 'i'); into.setAttribute('aria-hidden', 'true');
   into.replaceChildren(path);
   return into;

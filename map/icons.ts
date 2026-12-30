@@ -23,3 +23,21 @@ export const ICONS = {
 } as const;
 export type IconName = keyof typeof ICONS;
 export const isIcon = (value: unknown): value is IconName => typeof value === 'string' && Object.hasOwn(ICONS, value);
+
+/** What moves along a route during playback. The plane points north and turns with the route. */
+export const TRAVEL = {
+  plane: ICONS.plane,
+  walk: 'M13 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM10 7h3.500l1.500 3.500 3 1.200-.7 1.800-3.600-1.400-.8-1.600-.7 3.500 2.300 2.500 1 5.500h-2.200l-.9-4.700-2.600-2.400L8.500 22H6.300l1.900-9 .5-3L7 11.500V15H5v-4.500z',
+  bike: 'M6 11a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM6 13a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM18 11a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM18 13a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM14.500 3a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM11 7l3.500 3H18v2h-4.300l-1.900-1.600-1.700 2 2.900 2.300V19h-2v-3.300l-3.500-2.800z',
+  car: ICONS.car,
+  bus: 'M6 4h12a2 2 0 0 1 2 2v11h-1.500v2.500H16V17H8v2.500H5.500V17H4V6a2 2 0 0 1 2-2zM6 7v5h5V7zM13 7v5h5V7zM6.500 13.500v2H9v-2zM15 13.500v2h2.500v-2z',
+  train: ICONS.train,
+  ship: ICONS.ship,
+  dot: 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z',
+} as const;
+export type TravelIcon = keyof typeof TRAVEL;
+/** Icon of a route that does not choose one. */
+export const TRAVEL_BY_MODE = { flight: 'plane', walk: 'walk', bike: 'bike', drive: 'car', line: 'dot' } as const satisfies Record<string, TravelIcon>;
+/** An own picture is a small PNG or WebP inside the document, so a shared map needs no other file. */
+export const isPicture = (value: unknown): value is string => typeof value === 'string' && value.length <= 20000 && /^data:image\/(?:png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
+export const isTravelIcon = (value: unknown): value is TravelIcon => typeof value === 'string' && Object.hasOwn(TRAVEL, value);

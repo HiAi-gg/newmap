@@ -6,7 +6,7 @@ data/context-towns.json: derived from GeoNames
 admin1CodesASCII and cities500 (2026-12-30 snapshot), CC BY 4.0. Changes:
 region names were aligned with data/cities.json larger cities were selected,
 and alternate names were normalized.
-data/countries-50m.json: Natural Earth via world-atlas 2.0.2, see below.
+data/countries-50m.json: Natural Earth, see below.
 Marker icons in map/icons.ts are original work under the MIT license.
 
 Optional files in vendor/: MapLibre GL JS 5.24.1 (BSD-3-Clause) and
@@ -22,7 +22,11 @@ https://creativecommons.org/licenses/by/4.0/
 Converted populated places to JSON tuples of ID, name, ISO country,
 latitude, longitude and population. No endorsement implied.
 
-data/countries-110m.json: Natural Earth via world-atlas 2.0.2
+data/countries-110m.json and data/countries-50m.json: Natural Earth 5.2.0-pre
+(commit ca96624a), public domain. data/borders.ts moves disputed land to the
+country named in United Nations resolutions and marks open lines. The borders
+and names shown do not imply endorsement by the United Nations.
+The file format and country names follow world-atlas 2.0.2:
 https://www.naturalearthdata.com/about/terms-of-use/
 https://github.com/topojson/world-atlas
 Copyright 2013-2019 Michael Bostock
@@ -652,3 +656,6 @@ servers run by FOSSGIS. Previews use OpenFreeMap tiles and OpenMapTiles
 cartography. Renewable electricity shares, 2025: Ember and other sources,
 processed by Our World in Data, CC BY 4.0
 (https://ourworldindata.org/grapher/share-electricity-renewables).
+
+brand/word.json: outlines of "NewMap" drawn from Inter ExtraBold, Copyright The
+Inter Project Authors, SIL Open Font License 1.1.

@@ -48,6 +48,14 @@ a path, distance, time and required credit to save in the route. The public
 routing servers allow light use of one request per second. Pass your own
 servers for more. See [examples/unified.html](../examples/unified.html).
 
+### What moves along a route
+
+During playback a plane, person, bicycle or car follows the route, chosen by `mode`. Set `icon` on a route to `plane`, `walk`, `bike`, `car`, `bus`, `train`, `ship` or `dot`. Your own picture works too: a PNG or WebP data URL of up to 20,000 characters, for example a 96 pixel square. It travels inside the map, so nothing is loaded from another site.
+
+```js
+routes: [{ id: 'trip', mode: 'drive', stops: ['lis', 'opo'], icon: 'bus' }]
+```
+
 ## The classic mount function
 
 Copy dist/newmap.mjs next to your HTML. Serve both files from one origin.

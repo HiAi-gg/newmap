@@ -1,6 +1,6 @@
 import type * as MapLibreNS from 'maplibre-gl';
 import { screenClusters } from './cluster';
-import { ICONS, type IconName } from './icons';
+import { ICONS, TRAVEL, type IconName, type TravelIcon } from './icons';
 import { captionSides, stopLabelOffsets } from './labels';
 import { inkOn, palette as defaultPalette, type MapPalette, type MapThemeMode } from './palette';
 import { TileHealth } from './viewport';
@@ -55,7 +55,9 @@ export interface StreetMapHandle {
   setRoute(coordinates: [number, number][] | null): void;
   setLines(lines: StreetLine[]): void;
   setAreas(areas: StreetArea[]): void;
-  setTraveler(point: [number, number] | null, color?: string): void;
+  setTraveler(point: [number, number] | null, color?: string, look?: { icon: TravelIcon; bearing: number; picture?: string; ink?: string }): void;
+  /** Merge crowded places or show each one. */
+  setCluster(on: boolean): void;
   flyTo(lng: number, lat: number, zoom?: number): void;
   jumpTo(lng: number, lat: number, zoom?: number): void;
   zoomBy(delta: number): void;
@@ -134,7 +136,7 @@ export async function createStreetMap(opts: StreetMapOptions): Promise<StreetMap
 
   const attached: MapLibreNS.Marker[] = [];
   const stops: { item: StreetMarker; button: HTMLButtonElement; line: HTMLSpanElement }[] = [];
-  let traveler: MapLibreNS.Marker | undefined, dragging = false;
+  let traveler: MapLibreNS.Marker | undefined, travelKind: string | undefined, dragging = false;
 
   function positionStops() {
     if (disposed || stops.length < 2) return;
@@ -302,8 +304,25 @@ export async function createStreetMap(opts: StreetMapOptions): Promise<StreetMap
     setRoute(next) { road = next; paintShapes(); },
     setLines(next) { lines = next; paintShapes(); },
     setAreas(next) { areas = next; paintShapes(); },
-    setTraveler(point, color) {
-      if (!point) { traveler?.remove(); traveler = undefined; return; }
+    setCluster(on) { if (!!opts.cluster !== on) { opts.cluster = on; renderMarkers(markers); } },
+    setTraveler(point, color, look) {
+      const kind = look && (look.picture ?? (look.icon === 'dot' ? undefined : look.icon));
+      if (!point || kind !== travelKind) { traveler?.remove(); traveler = undefined; travelKind = kind; }
+      if (!point) return;
+      if (!traveler && kind) {
+        const badge = document.createElement('span'), ring = color ?? paint(theme).arcEnd;
+        badge.setAttribute('aria-hidden', 'true'); badge.className = prefix + '-traveler'; badge.dataset.icon = look!.picture ? 'own' : look!.icon;
+        badge.style.cssText = 'display:grid;place-items:center;box-sizing:border-box;width:38px;height:38px;border-radius:50%;overflow:hidden;background:#fff;border:3px solid ' + ring + ';box-shadow:0 2px 9px #0007;z-index:20;pointer-events:none';
+        if (look!.picture) {
+          const img = document.createElement('img'); img.src = look!.picture; img.alt = ''; img.style.cssText = 'width:100%;height:100%;object-fit:contain'; badge.append(img);
+        } else {
+          const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          svg.setAttribute('viewBox', '0 0 24 24'); svg.style.cssText = 'width:25px;height:25px;display:block';
+          shape.setAttribute('d', TRAVEL[look!.icon]); shape.setAttribute('fill-rule', 'evenodd'); shape.setAttribute('fill', look!.ink ?? ring);
+          svg.append(shape); badge.append(svg);
+        }
+        traveler = new gl.Marker({ element: badge, rotationAlignment: look!.icon === 'plane' && !look!.picture ? 'map' : 'auto' }).setLngLat(point).addTo(map);
+      }
       if (!traveler) {
         const dot = document.createElement('span');
         dot.setAttribute('aria-hidden', 'true');
@@ -311,6 +330,10 @@ export async function createStreetMap(opts: StreetMapOptions): Promise<StreetMap
         traveler = new gl.Marker({ element: dot }).setLngLat(point).addTo(map);
       }
       traveler.setLngLat(point);
+      if (look && !look.picture) {
+        if (look.icon === 'plane') traveler.setRotation(look.bearing);
+        else if (look.icon === 'walk' || look.icon === 'bike') (traveler.getElement().firstChild as SVGElement).style.transform = look.bearing < 0 ? 'scaleX(-1)' : '';
+      }
     },
     flyTo(lng, lat, zoom) { map.flyTo({ center: [lng, lat], ...(zoom === undefined ? {} : { zoom }), duration: reduced(600) }); },
     jumpTo(lng, lat, zoom) { map.jumpTo({ center: [lng, lat], ...(zoom === undefined ? {} : { zoom }) }); },

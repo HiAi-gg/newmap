@@ -4,7 +4,7 @@
 a{color:var(--petrol)}button,input,textarea{font:inherit;color:inherit}:focus-visible{outline:3px solid var(--buoy);outline-offset:2px}
 .skip{position:fixed;left:12px;top:-60px;z-index:30;padding:8px 14px;background:var(--paper)}.skip:focus{top:10px}
 .bar{position:fixed;inset:0 0 auto;z-index:20;height:60px;display:flex;align-items:center;gap:20px;padding:0 24px;background:var(--paper);border-bottom:1px solid var(--line)}
-.bar a{text-decoration:none;color:inherit;min-height:44px;display:inline-flex;align-items:center}.home{font-weight:750;font-size:19px;letter-spacing:-.03em}.bar nav{display:flex;gap:20px;margin-left:auto;font-size:15px;font-weight:600}.bar nav a:hover{color:var(--petrol)}
+.bar a{text-decoration:none;color:inherit;min-height:44px;display:inline-flex;align-items:center}.home svg{width:30px;height:30px;margin-right:8px}.home .word{width:auto;height:23px;margin:4px 0 0}.home{font-weight:750;font-size:19px;letter-spacing:-.03em}.bar nav{display:flex;gap:20px;margin-left:auto;font-size:15px;font-weight:600}.bar nav a:hover{color:var(--petrol)}
 /* The map stays put while the lessons move past it. */
 .stage{position:fixed;top:60px;right:0;bottom:0;left:46%;background:#c9dfe8}#map{position:absolute;inset:0}
 #live{position:absolute;z-index:9;left:12px;right:80px;top:12px;margin:0;font-size:14px;pointer-events:none}#live:not(:empty)::before{content:""}#live span{display:inline-block;padding:7px 12px;border-radius:9px;background:var(--paper);box-shadow:0 2px 12px #0b1c2a2e}#live.bad span{color:var(--buoy);font-weight:600}

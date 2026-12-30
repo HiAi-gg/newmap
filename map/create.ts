@@ -4,7 +4,8 @@ import { distanceKm, type Point } from '../layers';
 import { draft, type MapSpec } from '../spec';
 import { coarseAtlas, pieceAt, readAtlas, type Atlas } from './atlas';
 import { createMapController, type ControllerState, type GlobeLayer } from './controller';
-import { atlasOverview, numbered, routePath, routesOf, valueScale, visibleMarkers, type Scene } from './overview';
+import { isTravelIcon, TRAVEL_BY_MODE, type TravelIcon } from './icons';
+import { atlasOverview, numbered, routePath, routesOf, travelInk, valueScale, visibleMarkers, type Scene } from './overview';
 import { palette, type MapPalette, type MapThemeMode } from './palette';
 import { track } from './routing';
 import { createStreetMap, type StreetArea, type StreetLine, type StreetMapHandle, type StreetSource } from './streets';
@@ -141,7 +142,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, name: string) => { const n = doc.createElement(tag); n.className = name; root.append(n); return n; };
 
   const scene = (): Scene => ({ spec, palette: paints(mode()), selected, atlas, context, towns, traveler, reserved: covered() });
-  let granted = false, frameStreets = false;
+  let granted = false, held = false, frameStreets = false;
   const controller = createMapController(root, {
     overview: atlasOverview(scene),
     globe: options.globe,
@@ -152,7 +153,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
     label: (spec.title ? spec.title + '. ' : '') + say.map,
     draggable: target => !!options.editable && target.kind === 'marker',
     // Automatic detail starts only after the person agreed to the street provider.
-    allowStreets: () => granted,
+    allowStreets: () => granted && !held,
     streets: options.streets && (request => createStreetMap({
       ...options.streets!, ...request, palette: options.palette ?? options.streets!.palette, controls: false, credit: false, cluster: spec.cluster !== false,
       theme: mode(), markers: streetMarkers(), draggable: options.editable,
@@ -243,6 +244,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
   function syncStreets(handle: StreetMapHandle | null = controller.streets) {
     if (!handle) return;
     handle.setTheme(mode());
+    handle.setCluster(spec.cluster !== false);
     handle.setMarkers(streetMarkers());
     const p = paints(mode()), accent = spec.accent;
     handle.setLines([
@@ -251,7 +253,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
       ...(traveler ? [{ id: 'done', path: traveler.done, color: p.arcEnd, width: 5 }] : []),
     ]);
     handle.setAreas((spec.polygons ?? []).map((rings, i): StreetArea => ({ id: 'area' + i, rings, color: accent })));
-    handle.setTraveler(traveler?.point ?? null, p.arcEnd);
+    handle.setTraveler(traveler?.point ?? null, p.arcEnd, traveler && { icon: traveler.icon, bearing: traveler.bearing, picture: traveler.picture?.src, ink: travelInk(p) });
   }
 
   function renderPanels() {
@@ -332,6 +334,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
   async function streets() {
     if (!options.streets || destroyed) return false;
     if (!granted) { granted = await (options.confirmStreets?.() ?? true); if (!granted || destroyed) return false; }
+    held = false;
     const { width, height } = controller.frame(), at = points();
     const v = controller.state.view, chosen = spec.markers.find(m => m.id === selected);
     // Frame the author's objects when the overview is still far away.
@@ -342,13 +345,16 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
       : (() => { const c: Point = near?.coordinates ?? [at.reduce((s, p) => s + p[0], 0) / at.length, at.reduce((s, p) => s + p[1], 0) / at.length]; const target = { lng: c[0], lat: c[1], zoom: chosen ? 14.5 : 13 }; return controller.state.streetFailed ? controller.retryStreets(target) : controller.enterStreets(target); })();
     return entered;
   }
-  const world = () => controller.exitStreets(undefined, false);
+  /** Leave street detail. It stays off while zooming in, until streets() is called again. */
+  const world = () => { held = true; if (controller.state.mode === 'street') controller.exitStreets(undefined, false); };
 
   // Playback
   let play: { frame: number; from: number; base: number } | undefined, progress = 0, stop = -1;
   function timeline() {
     const routes = routesOf(spec).map(r => ({ r, path: routePath(r, spec).path })).filter(x => x.path.length > 1);
     const path = routes.flatMap(x => x.path);
+    let end = 0;
+    const legs = routes.map(x => ({ end: end += x.path.length, icon: x.r.icon ?? TRAVEL_BY_MODE[x.r.mode] }));
     if (path.length < 2) return;
     const t = track(path), at = new Map(spec.markers.map(m => [m.id, m.coordinates]));
     const stops = [...new Set(routes.flatMap(x => x.r.stops))].flatMap(id => {
@@ -358,15 +364,22 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
       path.forEach((q, i) => { const d = distanceKm([q, c]); if (d < near) { near = d; best = i; } });
       return [{ id, t: t.km ? t.at[best] / t.km : 0 }];
     });
-    return { path, t, stops };
+    return { path, t, stops, legs };
   }
   let line: ReturnType<typeof timeline>;
+  const pictures = new Map<string, HTMLImageElement>();
+  function picture(src: string) {
+    let img = pictures.get(src);
+    if (!img) { pictures.set(src, img = doc.createElement('img')); img.onload = () => { if (!destroyed) controller.invalidate(); }; img.src = src; }
+    return img;
+  }
   function place(value: number) {
     line ??= timeline();
     if (!line) return;
     progress = Math.max(0, Math.min(1, value));
-    const { point, index } = line.t.point(progress);
-    traveler = { point, done: [...line.path.slice(0, index), point] };
+    const { point, index, bearing } = line.t.point(progress);
+    const icon = (line.legs.find(l => index < l.end) ?? line.legs.at(-1)!).icon, own = isTravelIcon(icon) ? undefined : icon;
+    traveler = { point, done: [...line.path.slice(0, index), point], bearing, icon: own ? 'dot' : icon as TravelIcon, picture: own ? picture(own) : undefined };
     stop = line.stops.reduce((last, s, i) => s.t <= progress + 1e-6 ? i : last, 0);
     if (controller.state.mode === 'globe') controller.setView({ rotLng: point[0], rotLat: Math.max(-60, Math.min(60, point[1])) });
     syncTraveler(); controller.invalidate();
@@ -392,7 +405,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
     state.frame = requestAnimationFrame(step);
     return true;
   }
-  function reset() { pause(); progress = 0; stop = -1; traveler = undefined; line = undefined; syncTraveler(); controller.invalidate(); }
+  function reset() { const moved = !!traveler; progress = 0; stop = -1; traveler = undefined; line = undefined; if (play || moved) pause(); syncTraveler(); controller.invalidate(); }
 
   const recolor = () => { renderPanels(); syncStreets(); controller.invalidate(); };
   dark.addEventListener('change', recolor);
@@ -416,9 +429,10 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
     element: root, controller,
     get document() { return spec; },
     update(next: MapSpec, { refit = false } = {}) {
-      const clean = draft(next), playing = JSON.stringify(routesOf(clean)) !== JSON.stringify(routesOf(spec));
+      const clean = draft(next), left = spec.basemap === 'streets' && clean.basemap !== 'streets', playing = JSON.stringify(routesOf(clean)) !== JSON.stringify(routesOf(spec));
       if (clean.projection !== spec.projection) controller.setView({ flat: clean.projection });
       spec = clean;
+      if (left && controller.state.mode === 'street') controller.exitStreets(undefined, false);
       if (playing || (traveler && !timeline())) reset(); else line = undefined;
       if (selected && !spec.markers.some(m => m.id === selected)) selected = '';
       renderPanels(); renderCard(); syncStreets(); controller.invalidate();

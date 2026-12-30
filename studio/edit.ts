@@ -46,7 +46,7 @@ export function moveMarker(spec: MapSpec, id: string, to: number): MapSpec {
 export function setMode(spec: MapSpec, mode: RouteMode | null, id = 'route'): MapSpec {
   const list = spec.routes ?? [], now = list.find(r => r.id === id);
   if (!mode) return routes(spec, list.filter(r => r.id !== id));
-  if (now) return routes(spec, list.map(r => r === now ? { ...bare(r), mode } : r));
+  if (now) return routes(spec, list.map(r => r === now ? clean({ ...bare(r), mode, icon: r.icon?.startsWith('data:') ? r.icon : undefined }) : r));
   return routes(spec, [...list, { id, mode, stops: spec.markers.map(m => m.id) }]);
 }
 export function toggleStop(spec: MapSpec, id: string, route: string): MapSpec {

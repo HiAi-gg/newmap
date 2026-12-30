@@ -2,7 +2,7 @@ import { catalog } from '../catalog';
 import { distanceKm, parseData, toGeoJSON } from '../layers';
 import { coarseAtlas, districtPieces, pieceAt, type Atlas, readAtlas } from '../map/atlas';
 import { createMap, renderStill, type NewMap } from '../map/create';
-import { ICONS, type IconName } from '../map/icons';
+import { ICONS, isTravelIcon, TRAVEL, TRAVEL_BY_MODE, type IconName, type TravelIcon } from '../map/icons';
 import { maplibreFrom } from '../map/loaders';
 import { inkOn } from '../map/palette';
 import { NO_ROAD, osrm, type TravelMode } from '../map/routing';
@@ -16,6 +16,7 @@ import { copy, download, get, h, icon, toast } from './dom';
 import { allow, allowed, drafts, readPublic, type Draft, type Source } from './drafts';
 import * as edit from './edit';
 import { integrations } from './integrate';
+import { smallPicture } from './picture';
 import templates from './templates.json';
 
 const online = location.protocol.startsWith('http'), api = document.documentElement.dataset.api ?? '';
@@ -176,8 +177,28 @@ function placesTab(): Node[] {
     h('button', { type: 'button', title: name, 'aria-label': name, 'aria-pressed': String((route?.mode ?? null) === mode), onclick: () => { map.reset(); if (commit(edit.setMode(store.get(), mode, routeId)) && online && mode && isRoad(mode)) void followRoads(); } }, icon(glyph)))));
   if (route && stops.length > 1) out.push(h('div', { class: 'row hint' }, h('span', {}, km(length!) + (route.minutes ? ` · ${route.minutes < 90 ? Math.round(route.minutes) + ' min' : (route.minutes / 60).toFixed(1) + ' h'}` : route.mode === 'flight' || route.path ? '' : ' in a straight line')),
     road && !route.path && online && h('button', { type: 'button', class: 'btn', id: 'roads', disabled: finding.has(route.id), onclick: () => followRoads() }, finding.has(route.id) ? 'Finding the route…' : 'Follow real roads')));
+  if (route && stops.length > 1) out.push(travelPicker(route));
   out.push(h('ol', { class: 'stops' + (road && !route.path ? ' road' : ''), style: route?.color || spec.accent ? '--c:' + (route?.color ?? spec.accent) : '' }, ...spec.markers.map((m, i) => stopRow(m, i, stops, spec.markers.length))));
   return [h('div', { class: 'stack' }, ...out)];
+}
+const TRAVEL_NAMES: Record<TravelIcon, string> = { plane: 'Plane', walk: 'Person', bike: 'Bicycle', car: 'Car', bus: 'Bus', train: 'Train', ship: 'Ship', dot: 'Dot' };
+/** What moves along the route. The way of travel decides until the author chooses. */
+function travelPicker(route: Road) {
+  const usual = TRAVEL_BY_MODE[route.mode], own = route.icon && !isTravelIcon(route.icon) ? route.icon : undefined, now = own ? undefined : route.icon ?? usual;
+  const set = (value: string | undefined) => {
+    const at = Number(get<HTMLInputElement>('seek').value) / 1000;
+    if (!commit(edit.editRoute(store.get(), route.id, { icon: value === usual ? undefined : value }))) return;
+    // Show the choice on the map at once.
+    map.seek(at > 0 && at < 1 ? at : .4);
+  };
+  const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml', hidden: true, 'aria-label': 'Picture for the traveler', onchange: async (e: Event) => {
+    const file = (e.target as HTMLInputElement).files?.[0]; if (!file) return;
+    const picture = await smallPicture(file).catch(() => undefined);
+    if (picture) set(picture); else toast('Could not use that picture. Choose a PNG, JPG, WebP or SVG up to 10 MB.');
+  } });
+  return h('div', { class: 'field', id: 'travel' }, 'Moves along the route', h('div', { class: 'icons', role: 'group', 'aria-label': 'What moves along the route' },
+    ...(Object.keys(TRAVEL) as TravelIcon[]).map(name => h('button', { type: 'button', title: TRAVEL_NAMES[name], 'aria-label': TRAVEL_NAMES[name], 'data-travel': name, 'aria-pressed': String(now === name), onclick: () => set(name) }, icon(name))),
+    h('button', { type: 'button', class: 'own', title: own ? 'Replace your picture' : 'Use your own picture', 'aria-label': own ? 'Replace your picture' : 'Use your own picture', 'data-travel': 'own', 'aria-pressed': String(!!own), onclick: () => input.click() }, own ? h('img', { src: own, alt: '' }) : icon('image'), own ? 'Replace' : 'Your own'), input));
 }
 const isRoad = (mode: RouteMode): mode is TravelMode => !['flight', 'line'].includes(mode);
 type Road = NonNullable<MapSpec['routes']>[number];
@@ -241,7 +262,7 @@ function layersTab(): Node[] {
 }
 function lookTab(): Node[] {
   const spec = store.get(), set = (patch: Partial<MapSpec>, group?: string) => commit(edit.update(store.get(), patch), group);
-  const check = (label: string, on: boolean, run: (v: boolean) => void) => h('label', { class: 'row' }, h('input', { type: 'checkbox', checked: on, style: 'width:20px;height:20px', onchange: (e: Event) => run((e.target as HTMLInputElement).checked) }), label);
+  const check = (label: string, on: boolean, run: (v: boolean) => unknown) => h('label', { class: 'row' }, h('input', { type: 'checkbox', checked: on, style: 'width:20px;height:20px', onchange: (e: Event) => run((e.target as HTMLInputElement).checked) }), label);
   const globe = map.getView().projection === 'globe';
   return [h('div', { class: 'stack' },
     h('div', { class: 'field' }, 'Style', h('div', { class: 'row' }, ...([['light', 'Light'], ['night', 'Night'], ['heat', 'Heat map']] as const).map(([v, name]) => h('button', { class: 'btn', type: 'button', 'aria-pressed': String((spec.style ?? 'light') === v), onclick: () => set({ style: v === 'light' ? undefined : v }) }, name)))),
@@ -251,8 +272,13 @@ function lookTab(): Node[] {
       h('small', { class: 'hint' }, globe ? 'A globe has no distortion of its own, but shows one side at a time.' : spec.projection === 'mercator' ? 'Mercator keeps angles, like most web maps. Countries far from the equator look larger than they are.' : 'Equal Earth shows every country at its true relative size.')),
     h('div', { class: 'field' }, 'Main color', swatches(spec.accent, color => set({ accent: color }))),
     check('Show place names', spec.labels !== false, v => set({ labels: v ? undefined : false })),
-    check('Group crowded places', spec.cluster !== false, v => set({ cluster: v ? undefined : false })),
-    online && check('Open with street detail', spec.basemap === 'streets', v => { set({ basemap: v ? 'streets' : undefined }); if (v) void map.streets(); }),
+    // Smaller maps are never grouped, so the choice would do nothing there.
+    (spec.markers.length > 60 || spec.cluster === false) && check('Group crowded places', spec.cluster !== false, v => set({ cluster: v ? undefined : false })),
+    online && check('Open with street detail', spec.basemap === 'streets', async v => {
+      if (!v) { set({ basemap: undefined }); map.world(); return; }
+      // Keep the box unticked when the person declines.
+      if (await map.streets() || map.controller.state.mode === 'street') set({ basemap: 'streets' }); else render();
+    }),
     h('div', { class: 'field' }, 'First view', h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => { set({ view: map.getView() }); toast('The map will open like this'); } }, spec.view ? 'Update to this view' : 'Use this view'), spec.view && h('button', { class: 'btn plain', type: 'button', onclick: () => set({ view: undefined }) }, 'Fit all places'))),
     h('label', { class: 'field' }, 'About this map', h('textarea', { maxlength: 2000, value: spec.description ?? '', oninput: (e: Event) => set({ description: (e.target as HTMLTextAreaElement).value || undefined }, 'about'), onblur: () => store.seal() })))];
 }
@@ -493,11 +519,13 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { if (!menu.hidden) closeMenu(true); else if (adding || painting) { setAdding(false); painting = false; document.body.classList.remove('adding'); render(); } else if (selected && !field) pick(''); return; }
   if ((e.ctrlKey || e.metaKey) && !field) {
     const k = e.key.toLowerCase();
-    if (k === 'z') { e.preventDefault(); if (e.shiftKey) store.redo(); else store.undo(); } else if (k === 'y') { e.preventDefault(); store.redo(); } else if (k === 's') { e.preventDefault(); if (!nothing()) saveFile(); }
+    if (k === 'z') { e.preventDefault(); step(e.shiftKey ? store.redo : store.undo); } else if (k === 'y') { e.preventDefault(); step(store.redo); } else if (k === 's') { e.preventDefault(); if (!nothing()) saveFile(); }
   }
   if ((e.key === 'Delete' || e.key === 'Backspace') && !field && selected) { e.preventDefault(); drop(byId(selected)!); }
 });
-get('undo').onclick = () => store.undo(); get('redo').onclick = () => store.redo();
+/** Undo and redo also bring street detail back when they tick its box again. */
+function step(run: () => void) { const was = store.get().basemap; run(); if (store.get().basemap === 'streets' && was !== 'streets') void map.streets(); }
+get('undo').onclick = () => step(store.undo); get('redo').onclick = () => step(store.redo);
 get('share').onclick = share; get('connect').onclick = connect; get('add').onclick = () => setAdding(!adding);
 get('title').addEventListener('input', e => commit(edit.update(store.get(), { title: (e.target as HTMLInputElement).value || undefined }), 'title')); get('title').addEventListener('blur', () => store.seal());
 document.querySelectorAll<HTMLElement>('[data-tab]').forEach(b => { b.onclick = () => { tab = b.dataset.tab!; render(); get('body').scrollTop = 0; if (phone.matches && !sheetLevel) sheet(1); }; });

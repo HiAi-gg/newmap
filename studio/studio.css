@@ -15,7 +15,7 @@ a{color:var(--petrol)}svg.i{width:20px;height:20px;fill:currentColor;fill-rule:e
 
 .top{position:fixed;z-index:20;inset:12px 12px auto;display:flex;gap:10px;align-items:center;pointer-events:none}.top>*{pointer-events:auto}
 .group{display:flex;align-items:center;gap:2px;padding:4px;border-radius:13px;background:var(--paper);box-shadow:var(--lift)}
-.brand{font-weight:750;font-size:17px;letter-spacing:-.03em}.brand svg{color:var(--petrol)}
+.brand svg{width:28px;height:28px;flex:none}.brand .word{width:auto;height:21px;margin-top:4px}
 #title{width:220px;border:0;background:none;padding:8px 10px;border-radius:8px;font-weight:600;text-overflow:ellipsis}#title:hover{background:var(--wash)}
 .top .push{margin-left:auto}#saved{font-size:12px;color:var(--soft);padding:0 10px 0 2px;white-space:nowrap}
 
@@ -41,7 +41,7 @@ a{color:var(--petrol)}svg.i{width:20px;height:20px;fill:currentColor;fill-rule:e
 .card{position:fixed;z-index:15;right:12px;top:72px;width:316px;max-height:calc(100% - 330px);min-height:240px;display:flex;flex-direction:column;border-radius:15px;background:var(--paper);box-shadow:var(--lift);overflow:hidden}
 .card header{display:flex;align-items:center;padding:8px 8px 0 14px;gap:4px}.card header h2{flex:1;font-size:16px}
 .swatches,.icons{display:flex;flex-wrap:wrap;gap:5px}.swatches button{width:32px;height:32px;border-radius:50%;border:3px solid var(--paper);background:var(--s);box-shadow:0 0 0 1px var(--line)}.swatches [aria-pressed=true]{box-shadow:0 0 0 3px var(--ink)}
-.icons button{width:36px;height:36px;border:1px solid var(--line);border-radius:8px;background:none;display:grid;place-items:center}.icons [aria-pressed=true]{background:var(--petrol);color:var(--on)}
+.icons button{width:36px;height:36px;border:1px solid var(--line);border-radius:8px;background:none;display:grid;place-items:center}.icons .own{width:auto;padding:0 10px;display:flex;align-items:center;gap:6px;font-weight:600}.icons img{width:28px;height:28px;object-fit:contain;border-radius:50%;background:#fff}.icons [aria-pressed=true]{background:var(--petrol);color:var(--on)}
 
 .journey{position:fixed;z-index:14;left:372px;right:80px;bottom:14px;margin:auto;max-width:520px;display:flex;align-items:center;gap:10px;padding:6px 16px 6px 6px;border-radius:14px;background:var(--paper);box-shadow:var(--lift)}
 .journey input{flex:1;min-width:60px;accent-color:var(--buoy);height:32px}.journey output{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap;font-size:13px}
@@ -60,7 +60,7 @@ dialog.small{width:min(520px,calc(100vw - 24px))}
 
 @media(max-width:1100px){#saved{display:none}#title{width:150px}.card{left:12px;right:auto;width:336px;z-index:16;max-height:calc(100% - 84px)}}
 @media(max-width:760px){
- .top{inset:8px 8px auto;gap:6px}.top .brand span,.top .wide{display:none}#title{width:auto;flex:1;min-width:0}.top .name{flex:1;min-width:0}
+ .top{inset:8px 8px auto;gap:6px}.top .brand .word,.top .wide{display:none}#title{width:auto;flex:1;min-width:0}.top .name{flex:1;min-width:0}
  .panel,.card{left:0;right:0;top:auto;bottom:0;width:auto;max-height:none;min-height:0;border-radius:18px 18px 0 0;height:var(--sheet,46%);transition:height .22s ease-out;padding-bottom:env(safe-area-inset-bottom)}
  .panel.short{bottom:0;max-height:none}.card{z-index:18}
  .sheet-drag .panel,.sheet-drag .card{transition:none}

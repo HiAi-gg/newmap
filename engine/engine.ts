@@ -19,7 +19,7 @@ import { generateDGGSMesh, generateTissotCircles } from './overlays';
 import atlas from '../data/countries-110m.json';
 import { applyDragRotate, applySpinYaw } from './globe-spin';
 import { projectionAngle, projectionScale } from './projections';
-import { countryLabels, displayName, layoutNames, type CityRow, type MapNames } from './names';
+import { countryLabels, displayName, layoutNames, openBorders, type CityRow, type MapNames } from './names';
 import { stepTier, translateTowardCursor } from './zoom';
 import {
   labelPhysical,
@@ -111,6 +111,7 @@ export function createMapEngine(
   const gSphere = svg.append('g').attr('class', 'layer-sphere');
   const gGraticule = svg.append('g').attr('class', 'layer-graticule');
   const gLand = svg.append('g').attr('class', 'layer-land');
+  const gOpen = svg.append('g').attr('class', 'layer-open-borders').attr('pointer-events', 'none').attr('fill', 'none');
   const gPhysical = svg.append('g').attr('class', 'layer-physical');
   const gDGGS = svg.append('g').attr('class', 'layer-dggs');
   const gTissot = svg.append('g').attr('class', 'layer-tissot');
@@ -118,12 +119,14 @@ export function createMapEngine(
   const gPlaces = svg.append('g').attr('class', 'layer-places');
   const gNames = svg.append('g').attr('class', 'layer-names').attr('pointer-events', 'none');
   const gMarkers = svg.append('g').attr('class', 'layer-markers');
-  const layers = [gSphere, gGraticule, gLand, gPhysical, gDGGS, gTissot, gRoutes, gPlaces, gNames, gMarkers];
+  const layers = [gSphere, gGraticule, gLand, gOpen, gPhysical, gDGGS, gTissot, gRoutes, gPlaces, gNames, gMarkers];
   const graticule = d3.geoGraticule().step([15, 15]);
   let places: MapPlace[] = [];
   let extraMarkers: MapMarker[] = [];
   let extraRoutes: MapRoute[] = [];
   let fine: WorldCollection | null = null;
+  /** Borders without a final agreement, for the coarse and the detailed outlines. */
+  let worldOpen: GeoJSON.MultiLineString | null = null, fineOpen: GeoJSON.MultiLineString | null = null;
   let names: MapNames | null = null;
   let selectedId: string | undefined;
   let extents = new Map<unknown, { center: [number, number]; radius: number }>();
@@ -214,6 +217,7 @@ export function createMapEngine(
     draw(gSphere);
     draw(gGraticule);
     gLand.selectAll('path').attr('d', landPath());
+    draw(gOpen);
     draw(gPhysical);
     syncAnchors(gPhysical.selectAll('circle.physical-dot'), 'cx', 'cy', 0, 0);
     syncAnchors(gPhysical.selectAll('text.physical-label'), 'x', 'y', 5, 3);
@@ -322,6 +326,7 @@ export function createMapEngine(
     gSphere.selectAll('*').remove();
     gGraticule.selectAll('*').remove();
     gLand.selectAll('*').remove();
+    gOpen.selectAll('*').remove();
     gPhysical.selectAll('*').remove();
     gDGGS.selectAll('*').remove();
     gTissot.selectAll('*').remove();
@@ -372,6 +377,15 @@ export function createMapEngine(
           hooks.onInspect(name, subtitle, undefined, at);
           hooks.onToast(`Inspecting: ${name}`);
         });
+    }
+
+    const open = land() === fine && fine ? fineOpen : worldOpen;
+    if (open?.coordinates.length) {
+      gOpen.selectAll('path').data([open, open]).enter().append('path')
+        .attr('d', pathAttr(path))
+        .attr('stroke', (_, i) => i ? theme.landStroke : theme.landFill)
+        .attr('stroke-width', (_, i) => i ? 0.9 : 1.8)
+        .attr('stroke-dasharray', (_, i) => i ? '4, 3' : null);
     }
 
     if (state.showPhysical && physical) {
@@ -597,6 +611,7 @@ export function createMapEngine(
       const topo = (atlasUrl ? await read(atlasUrl) : atlas) as Parameters<typeof feature>[0];
       if (!topo.objects.countries) throw Error('missing countries');
       world = feature(topo, topo.objects.countries) as unknown as WorldCollection;
+      worldOpen = openBorders(topo);
     } catch {
       world = fallbackContinents() as unknown as WorldCollection;
     }
@@ -684,6 +699,7 @@ export function createMapEngine(
     setDetail(topology: unknown) {
       const topo = topology as Parameters<typeof feature>[0];
       fine = feature(topo, topo.objects.countries) as unknown as WorldCollection;
+      fineOpen = openBorders(topo);
       extents = new Map(fine.features.map((f) => {
         const [[w, s], [e, n]] = d3.geoBounds(f as GeoJSON.Feature);
         const center: [number, number] = [w <= e ? (w + e) / 2 : (((w + e + 360) / 2 + 540) % 360) - 180, (s + n) / 2];

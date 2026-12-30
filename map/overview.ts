@@ -4,7 +4,7 @@ import type { MapSpec, Marker, Route } from '../spec';
 import { coarseAtlas, districtPieces, pieceAt, type Atlas, type Piece } from './atlas';
 import { screenClusters } from './cluster';
 import type { Frame, OverviewRenderer, Target } from './controller';
-import { ICONS } from './icons';
+import { ICONS, TRAVEL, type TravelIcon } from './icons';
 import { inkOn, type MapPalette } from './palette';
 import { flightArc } from './routing';
 import type { Point } from '../layers';
@@ -19,7 +19,8 @@ export interface Scene {
   context?: [string, number, number, number, number][];
   /** The same rows for smaller places, sorted by population. Used at closer zooms. */
   towns?: Scene['context'];
-  traveler?: { point: Point; done: Point[] };
+  /** bearing is in degrees from north. picture is an own image and replaces the icon once loaded. */
+  traveler?: { point: Point; done: Point[]; icon: TravelIcon; bearing: number; picture?: HTMLImageElement };
   /** Screen areas under host controls: [left, top, right, bottom]. Names stay out of them. */
   reserved?: [number, number, number, number][];
 }
@@ -31,6 +32,9 @@ function capitals(rows: NonNullable<Scene['context']>) {
 }
 export const HEAT = ['#2c7fb8', '#41b6c4', '#c7e9b4', '#fed976', '#fd8d3c', '#e31a1c'];
 export const RAMP = { light: ['#dcefee', '#a9d8d3', '#67b5b4', '#2f8794', '#0d5668'], dark: ['#21485a', '#27687a', '#2f8f95', '#57bcae', '#a8ead0'] };
+
+/** The badge is white in both themes, so its glyph needs a dark ink. */
+export const travelInk = (p: MapPalette) => p.mode === 'dark' ? '#14262f' : p.arcEnd;
 
 export function visibleMarkers(spec: MapSpec) {
   const hidden = new Set(spec.layers?.filter(l => l.visible === false).map(l => l.id));
@@ -133,6 +137,11 @@ export function atlasOverview(scene: () => Scene): OverviewRenderer {
       }
     };
     fillPieces(atlas.pieces, p.border, scale > 3 ? 1 : .6);
+    if (atlas.open.coordinates.length) {
+      ctx.beginPath(); path(atlas.open);
+      ctx.strokeStyle = p.land; ctx.lineWidth = scale > 3 ? 2 : 1.4; ctx.stroke();
+      ctx.setLineDash([4, 3]); ctx.strokeStyle = p.border; ctx.lineWidth = scale > 3 ? 1.2 : .8; ctx.stroke(); ctx.setLineDash([]);
+    }
     // World borders are kilometres off at city scale and would draw sea over a harbour town. Fade to plain paper with a fine grid.
     const paper = Math.max(0, Math.min(1, (scale - 180) / 220));
     if (paper) {
@@ -191,7 +200,7 @@ export function atlasOverview(scene: () => Scene): OverviewRenderer {
     }
     const offTrail = (b: Box) => trail.every(o => b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3]);
 
-    if (spec.labels !== false || !markers.length) contextLabels(ctx, s, f, projection, atlas, boxes, b => free(b) && offTrail(b));
+    if (spec.labels !== false) contextLabels(ctx, s, f, projection, atlas, boxes, b => free(b) && offTrail(b));
 
     const line = (points: Point[], color: string, w: number, dash?: number[]) => {
       if (points.length < 2) return;
@@ -247,9 +256,26 @@ export function atlasOverview(scene: () => Scene): OverviewRenderer {
     if (s.traveler) {
       const at = projectedPoint(projection, mode, f.view, ...s.traveler.point);
       if (at) {
+        const { icon, picture, bearing, point: [lng, lat] } = s.traveler, dot = icon === 'dot' && !picture, r = dot ? 9 : 18;
         ctx.save(); ctx.shadowColor = 'rgba(8,20,30,.45)'; ctx.shadowBlur = 9; ctx.shadowOffsetY = 2;
-        ctx.beginPath(); ctx.arc(at.x, at.y, 9, 0, 7); ctx.fillStyle = p.arcEnd; ctx.fill(); ctx.restore();
-        ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke();
+        ctx.beginPath(); ctx.arc(at.x, at.y, r, 0, 7); ctx.fillStyle = dot ? p.arcEnd : '#fff'; ctx.fill(); ctx.restore();
+        ctx.strokeStyle = dot ? '#fff' : p.arcEnd; ctx.lineWidth = 3; ctx.stroke();
+        if (!dot) {
+          ctx.save(); ctx.translate(at.x, at.y);
+          if (picture?.complete && picture.naturalWidth) {
+            ctx.beginPath(); ctx.arc(0, 0, r - 1.5, 0, 7); ctx.clip();
+            const k = 2 * (r - 1.5) / Math.max(picture.naturalWidth, picture.naturalHeight), w = picture.naturalWidth * k, h = picture.naturalHeight * k;
+            ctx.drawImage(picture, -w / 2, -h / 2, w, h);
+          } else {
+            // A short step along the bearing gives the heading on this projection.
+            const b = bearing * Math.PI / 180, step = .01;
+            const next = projectedPoint(projection, mode, f.view, lng + step * Math.sin(b) / Math.max(.05, Math.cos(lat * Math.PI / 180)), lat + step * Math.cos(b));
+            const dx = next ? next.x - at.x : 0, dy = next ? next.y - at.y : -1;
+            if (icon === 'plane') ctx.rotate(Math.atan2(dx, -dy)); else if (dx < 0 && (icon === 'walk' || icon === 'bike')) ctx.scale(-1, 1);
+            ctx.scale(1.04, 1.04); ctx.translate(-12, -12); ctx.fillStyle = travelInk(p); ctx.fill(new Path2D(TRAVEL[icon]), 'evenodd');
+          }
+          ctx.restore();
+        }
       }
     }
   }

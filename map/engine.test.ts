@@ -223,3 +223,24 @@ test('every UN member and observer has a label and a capital', async () => {
   const far = members.filter(m => { const l = atlas.labels.find(x => x.name === m)!; const own = atlas.pieces.filter(p => p.name === m); return !seats.some(s => own.some(p => geoDistance(p.center, [s[1], s[2]]) <= p.radius + .01) || geoDistance(l.at, [s[1], s[2]]) < .02); });
   expect(far).toEqual([]);
 });
+
+test('disputed land follows the United Nations position, and open borders are dashed', async () => {
+  for (const name of ['110m', '50m']) {
+    const atlas = readAtlas(await Bun.file(import.meta.dir + `/../data/countries-${name}.json`).json());
+    const at = (lng: number, lat: number) => pieceAt(atlas.pieces, [lng, lat])?.name;
+    expect([at(34.2, 45.3), at(-13.2, 25.5), at(-11, 26.2), at(35.78, 33), at(33.4, 35.3), at(45, 9.7)])
+      .toEqual(['Ukraine', 'Western Sahara', 'Western Sahara', 'Syria', 'Cyprus', 'Somalia']);
+    expect(at(20.9, 42.6)).toBe('Kosovo');
+    expect(atlas.open.coordinates.length).toBeGreaterThan(4);
+  }
+  // Any other world-atlas file still works.
+  const { disputed: _, ...plain } = await Bun.file(import.meta.dir + '/../data/countries-110m.json').json();
+  expect(readAtlas(plain).open.coordinates).toEqual([]);
+});
+
+test('a route keeps a built-in or own travel icon and refuses anything else', () => {
+  const own = 'data:image/webp;base64,UklGRgAA', with_ = (icon?: string): MapSpec => ({ ...trip, routes: [{ ...trip.routes![0], icon }] });
+  for (const icon of ['plane', 'ship', 'dot', own]) expect(validate(with_(icon)).routes![0].icon).toBe(icon);
+  expect(validate(with_()).routes![0]).not.toHaveProperty('icon');
+  for (const icon of ['rocket', 'toString', 'https://example.org/a.png', 'data:image/svg+xml;base64,PHN2Zz4=', 'data:image/png;base64,' + 'A'.repeat(20000), own + '"><script>']) expect(() => validate(with_(icon))).toThrow('icon');
+});

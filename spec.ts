@@ -1,5 +1,5 @@
 import { line, type Point } from "./layers";
-import { isIcon, type IconName } from "./map/icons";
+import { isIcon, isPicture, isTravelIcon, type IconName, type TravelIcon } from "./map/icons";
 /** Only id, label and coordinates are required. Readers before 1.1 ignore the rest. */
 export type Marker = {
   id: string;
@@ -27,6 +27,8 @@ export type Route = {
   km?: number;
   minutes?: number;
   attribution?: string;
+  /** What moves along the route: a built-in name, or a PNG or WebP data URL up to 20,000 characters. The mode decides without it. */
+  icon?: TravelIcon | (string & {});
 };
 export type View = { projection: "flat" | "globe"; center: Point; zoom: number };
 export type MapSpec = {
@@ -158,13 +160,15 @@ export function validate(data: unknown): MapSpec {
         throw Error(p + ".stops");
       for (const n of [r.km, r.minutes])
         if (n !== undefined && (!Number.isFinite(n) || n < 0)) throw Error(p + ".distance");
+      if (r.icon !== undefined && !isTravelIcon(r.icon) && !isPicture(r.icon)) throw Error(p + ".icon");
       return compact<Route>({
         id, mode: r.mode, stops: [...r.stops],
         label: text(r.label, 120, p + ".label"), color: color(r.color, p + ".color"),
         path: r.path?.length ? line(r.path) : undefined, km: r.km, minutes: r.minutes,
-        attribution: text(r.attribution, 200, p + ".attribution"),
+        attribution: text(r.attribution, 200, p + ".attribution"), icon: r.icon,
       });
     });
+    if (new Set(routes.map((r) => r.icon ?? "")).size > 12) throw Error("Too many route icons");
     if (routes.length) out.routes = routes;
   }
   if (

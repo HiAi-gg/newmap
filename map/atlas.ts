@@ -1,13 +1,16 @@
 import { geoArea, geoBounds, geoCentroid, geoContains, geoDistance } from 'd3-geo';
 import { feature } from 'topojson-client';
 import type { Topology, GeometryCollection } from 'topojson-specification';
-import { displayName, ISLANDS, UNNAMED } from '../engine/names';
+import { displayName, ISLANDS, openBorders, UNNAMED } from '../engine/names';
 import coarse from '../data/countries-110m.json';
 import portugal from '../data/portugal.json';
 
 type Ring = [number, number][];
 export interface Piece { id: string; name: string; geometry: { type: 'Polygon'; coordinates: Ring[] }; center: [number, number]; radius: number }
-export interface Atlas { pieces: Piece[]; labels: { id: string; name: string; at: [number, number]; size: number }[] }
+export interface Atlas {
+  /** Borders without a final agreement. They are drawn dashed. */
+  open: GeoJSON.MultiLineString;
+  pieces: Piece[]; labels: { id: string; name: string; at: [number, number]; size: number }[] }
 
 function piece(id: string, name: string, coordinates: Ring[]): Piece {
   let geometry = { type: 'Polygon' as const, coordinates };
@@ -36,7 +39,7 @@ export function readAtlas(topology: unknown): Atlas {
   }
   if (countries.length > 200) labels.push(...ISLANDS.filter(i => !labels.some(l => l.id === i.id)));
   labels.sort((a, b) => b.size - a.size);
-  return { pieces, labels };
+  return { pieces, labels, open: openBorders(topology) };
 }
 let base: Atlas | undefined;
 export const coarseAtlas = () => base ??= readAtlas(coarse);

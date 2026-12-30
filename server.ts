@@ -1,5 +1,6 @@
 import { archive, read, readTools, routes } from "./service";
-import { ICONS } from "./map/icons";
+import { ICONS, TRAVEL } from "./map/icons";
+import brandWord from "./brand/word.json";
 import metadata from "./package.json";
 import { compose, packLink } from "./spec";
 import { catalog, type Aliases, type City, type Regions } from "./catalog";
@@ -38,7 +39,8 @@ const tools = [
         title: string, description: string,
         routes: { type: "array", description: "Ordered stops. Road modes need a saved path, otherwise they are drawn as a schematic.", items: { type: "object", required: ["id", "stops", "mode"], properties: {
           id: string, stops: { type: "array", items: string }, mode: { type: "string", enum: ["flight", "line", "walk", "bike", "drive"] },
-          label: string, color: string, path: { type: "array", items: pair }, km: { type: "number" }, minutes: { type: "number" }, attribution: string } } },
+          label: string, color: string, path: { type: "array", items: pair }, km: { type: "number" }, minutes: { type: "number" }, attribution: string,
+          icon: { type: "string", description: "What moves along the route: " + Object.keys(TRAVEL).join(", ") + ", or a PNG or WebP data URL up to 20,000 characters. The mode decides without it." } } } },
         layers: { type: "array", items: { type: "object", required: ["id", "name"], properties: { id: string, name: string, visible: { type: "boolean" } } } },
         projection: { type: "string", enum: ["equalEarth", "mercator"], description: "Flat map drawing. equalEarth keeps true areas and is the default. mercator keeps angles." },
         view: { type: "object", required: ["projection", "center", "zoom"], properties: { projection: { type: "string", enum: ["flat", "globe"] }, center: pair, zoom: { type: "number" } } },
@@ -170,10 +172,16 @@ if (import.meta.main) {
     (await bundle("standalone"));
   const ui =
     "/*" + licenses.replaceAll("*/", "* /") + "*/\n" + (await bundle("studio/app"));
+  // One mark for every page, embedded so that a single saved file keeps its icon.
+  const mark = (await Bun.file(import.meta.dir + "/brand/newmap.svg").text()).trim();
+  const word = brandWord, letters = `<svg class="word" viewBox="0 -${word.cap + 2} ${word.width} ${word.cap + 26}" fill="currentColor" aria-hidden="true"><path d="${word.path}"/></svg>`;
+  const favicon = '<link rel="icon" href="data:image/svg+xml,' + encodeURIComponent(mark) + '">';
   const page = (await Bun.file(import.meta.dir + "/studio/index.html").text())
+    .replace("<!--ICON-->", () => favicon).replace("<!--WORD-->", () => letters).replace("<!--MARK-->", () => mark.replace(' role="img" aria-label="NewMap"', ' aria-hidden="true"'))
     .replace("/*CSS*/", await Bun.file(import.meta.dir + "/studio/studio.css").text())
     .replace("/*APP*/", () => ui.replaceAll(/<\/script/gi, "<\\/script"));
   const learn = (await Bun.file(import.meta.dir + "/learn/index.html").text())
+    .replace("<!--ICON-->", () => favicon).replace("<!--MARK-->", () => mark.replace(' role="img" aria-label="NewMap"', ' aria-hidden="true"')).replace("<!--WORD-->", () => letters)
     .replace("/*CSS*/", await Bun.file(import.meta.dir + "/learn/learn.css").text())
     .replace("/*APP*/", "/*" + licenses.replaceAll("*/", "* /").replaceAll("<", "&lt;") + "*/\n" + (await bundle("learn/app")).replaceAll(/<\/script/gi, "<\\/script").replaceAll("$", "$$$$"));
   const embedScript = (await bundle("embed")).replaceAll(/<\/script/gi,"<\\/script");
