@@ -1,6 +1,6 @@
 # SDK guide
 
-Install `newmap-sdk.tgz` from [the latest release](https://github.com/HiAi-gg/newmap/releases/latest) with `bun add ./newmap-sdk.tgz`, or copy `newmap.mjs` next to your page. Import from `@hiai-gg/newmap`, `@hiai-gg/newmap/map`, `@hiai-gg/newmap/engine` or `@hiai-gg/newmap/personal`.
+Install `newmap-sdk.tgz` from [the latest release](https://github.com/HiAi-gg/newmap/releases/latest) with `bun add ./newmap-sdk.tgz`, or copy `newmap.mjs` next to your page. Import from `@hiai-gg/newmap`, `@hiai-gg/newmap/map`, `@hiai-gg/newmap/core`, `@hiai-gg/newmap/engine` or `@hiai-gg/newmap/personal`.
 
 ## createMap
 
@@ -94,6 +94,27 @@ Await engine.ready, then use set, lookAt, setAnnotations and destroy.
 Pass optional atlas and physical layer URLs only from trusted host configuration.
 The countrySubtitle callback lets the host provide its own statistics.
 Grid overlays are illustrative. No official endorsement is implied.
+
+## Build your own map product
+
+Use `@hiai-gg/newmap/core` when your product already has its own data, sign-in and interface. It joins the overview, globe and streets under one camera and leaves everything else to you.
+
+```js
+import { createMapController, createStreetMap, maplibreFrom, openFreeMap, worldRenderers } from '@hiai-gg/newmap/core';
+
+const map = createMapController(host, {
+  ...worldRenderers(() => ({
+    countries, visited: new Set(['PT']), want: new Set(), cities, places: [], saved: [],
+    selectedId, layer: 'cities', theme: 'light', selectable: true,
+  }), { load: () => import('three') }),
+  streets: request => createStreetMap({ ...openFreeMap(maplibreFrom('/vendor')), ...request, theme: 'light', markers }),
+  onTarget: target => select(target),
+});
+// After your data changed:
+map.invalidate();
+```
+
+`fitPoints(points, width, height)` returns a function that places each stop in a box. Use it for a route drawing when tiles are unavailable. Lark.Tours uses this entry for personal maps, the globe, destinations and every itinerary.
 
 ## Private rendering
 

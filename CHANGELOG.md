@@ -1,5 +1,18 @@
 # NewMap releases
 
+## 1.3.0
+
+Engine parts for products that keep their own data and interface. Lark.Tours now runs on them.
+
+- New entry `@hiai-gg/newmap/core` (about 45 KB compressed) with the camera controller, WebGL globe, streets, routing and search. It contains no atlas or city list.
+- `worldRenderers()` draws a visited-countries map with cities, places and private pins on the overview and the globe. The data stays in the host's memory.
+- `fitPoints()` places a small route in a box without tiles, for a drawing that still works when streets are unavailable.
+- `createMap({ messages })` translates the built-in controls and notices.
+- The controller state has `failed` when the browser offers no canvas at all, so a host can show a list.
+- `restoreView` lets the host keep the current area when its selection changed while streets were open.
+- A walk through one district now fills the local overview, which is plain paper with a grid at city scale. Before, world borders could draw sea over a coastal town.
+- The package can be installed from its release address, so one version and one lockfile hash cover every map: `bun add https://github.com/HiAi-gg/newmap/releases/download/v1.3.0/newmap-sdk.tgz`.
+
 ## 1.2.0
 
 A new Studio. The map fills the screen, with one panel for places, layers and look.

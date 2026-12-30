@@ -8,6 +8,8 @@ export * from './map/icons';
 export * from './map/streets';
 export * from './map/loaders';
 export * from './map/globe3d';
+export * from './map/world';
+export * from './map/sketch';
 export * from './map/routing';
 export * from './map/search';
 export * from './map/store';

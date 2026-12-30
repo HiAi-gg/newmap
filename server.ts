@@ -185,7 +185,7 @@ if (import.meta.main) {
     if (!offline.includes('id="offline-cities"')) throw Error("Missing offline index");
     await Bun.write("dist/offline.html", offline);
     await Bun.write("dist/newmap.mjs", sdk);
-    for (const [file,entry] of [["map","map"],["engine","engine"],["personal","engine/personal"]]) {
+    for (const [file,entry] of [["map","map"],["core","core"],["engine","engine"],["personal","engine/personal"]]) {
       await Bun.write("dist/"+file+".mjs", "/*"+licenses.replaceAll("*/","* /")+"*/\n"+await bundle(entry));
     }
     for (const [name, path] of Object.entries(assets)) await Bun.write("dist/" + name, Bun.file(path));

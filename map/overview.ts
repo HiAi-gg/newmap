@@ -1,4 +1,4 @@
-import { geoDistance, geoGraticule10, geoPath, type GeoProjection } from 'd3-geo';
+import { geoDistance, geoGraticule, geoGraticule10, geoPath, type GeoProjection } from 'd3-geo';
 import { passportProjection, projectedPoint, unprojectPassport } from '../engine/personal';
 import type { MapSpec, Marker, Route } from '../spec';
 import { coarseAtlas, districtPieces, pieceAt, type Atlas, type Piece } from './atlas';
@@ -123,6 +123,15 @@ export function atlasOverview(scene: () => Scene): OverviewRenderer {
       }
     };
     fillPieces(atlas.pieces, p.border, scale > 3 ? 1 : .6);
+    // World borders are kilometres off at city scale and would draw sea over a harbour town. Fade to plain paper with a fine grid.
+    const paper = Math.max(0, Math.min(1, (scale - 180) / 220));
+    if (paper) {
+      ctx.save(); ctx.globalAlpha = paper; ctx.fillStyle = p.land; ctx.fillRect(0, 0, width, height);
+      const wide = 360 / (scale * Math.min(1, width / (height * 2.05))), step = [1, .5, .2, .1, .05, .02, .01, .005, .002, .001].find(x => wide / x > 6) ?? .001;
+      const [x, y] = center.map(v => Math.round(v / step) * step), r = Math.min(80, wide);
+      ctx.beginPath(); path(geoGraticule().step([step, step]).extent([[x - r, Math.max(-89, y - r)], [x + r, Math.min(89, y + r)]]).precision(step)());
+      ctx.strokeStyle = p.border; ctx.globalAlpha = paper * .45; ctx.lineWidth = .7; ctx.stroke(); ctx.restore();
+    }
     if (regional) fillPieces(districtPieces(), p.pinStroke, 1, p.landWant);
 
     for (const rings of spec.polygons ?? []) {

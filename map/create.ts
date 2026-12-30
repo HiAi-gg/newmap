@@ -24,6 +24,8 @@ export interface CreateMapOptions {
   context?: Scene['context'] | (() => Promise<Scene['context']>);
   globe?: (host: HTMLElement, lost: () => void, size: { width: number; height: number }) => Promise<GlobeLayer | null>;
   controls?: boolean; legend?: boolean; card?: boolean;
+  /** Replace the built-in English interface texts. */
+  messages?: Partial<typeof MESSAGES>;
   interactive?: boolean;
   editable?: boolean;
   wheel?: boolean | 'ctrl';
@@ -49,6 +51,11 @@ const CSS = `.nm-map{position:relative;overflow:hidden;width:100%;height:100%;mi
 .nm-note{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:7;display:flex;gap:10px;align-items:center;max-width:calc(100% - 24px);box-sizing:border-box;padding:8px 14px;border-radius:10px;background:var(--nm-ink);color:var(--nm-paper);font-size:13px}.nm-note button{all:unset;cursor:pointer;font-weight:700;text-decoration:underline;white-space:nowrap;padding:4px}
 .nm-list{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0;padding:0}.nm-list:focus-within{z-index:8;width:auto;height:auto;max-height:60%;overflow:auto;clip-path:none;left:12px;top:12px;padding:10px 10px 10px 30px;background:var(--nm-paper);border-radius:10px}.nm-map [hidden]{display:none!important}
 .nm-streets{transition:opacity .3s}@media(prefers-reduced-motion:reduce){.nm-streets{transition:none}}`;
+
+export const MESSAGES = {
+  map: 'Interactive map. Drag to move, plus and minus to zoom.', zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Show everything', globe: 'Globe', streets: 'Street detail',
+  loading: 'Loading streets…', failed: 'Street detail is unavailable. Your map still works.', retry: 'Retry', close: 'Close',
+};
 
 /** Fit a set of coordinates, including routes across the date line. */
 export function fitView(points: Point[], width: number, height: number, mode: 'flat' | 'globe', pad = { top: 48, right: 48, bottom: 48, left: 48 }, limit = 90) {
@@ -119,7 +126,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
   const dark = matchMedia('(prefers-color-scheme: dark)');
   let theme = options.theme;
   const mode = (): MapThemeMode => theme === 'auto' ? (dark.matches ? 'dark' : 'light') : theme ?? (spec.style === 'night' ? 'dark' : 'light');
-  const paints = options.palette ?? palette;
+  const paints = options.palette ?? palette, say = { ...MESSAGES, ...options.messages };
   let atlas: Atlas | undefined, context: Scene['context'];
   let traveler: Scene['traveler'];
 
@@ -136,9 +143,9 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
     globe: options.globe,
     view: spec.view ? { rotLng: spec.view.center[0], rotLat: spec.view.center[1], scale: spec.view.zoom } : undefined,
     mode: spec.view?.projection === 'globe' ? 'globe' : 'map',
-    maxScale: 900, streetScale: 70, maxHandoverZoom: 9, streetPitch: 40,
+    maxScale: 30000, streetScale: 70, maxHandoverZoom: 9, streetPitch: 40,
     interactive: options.interactive, wheel: options.wheel,
-    label: (spec.title ? spec.title + '. ' : '') + 'Interactive map. Drag to move, plus and minus to zoom.',
+    label: (spec.title ? spec.title + '. ' : '') + say.map,
     draggable: target => !!options.editable && target.kind === 'marker',
     // Automatic detail starts only after the person agreed to the street provider.
     allowStreets: () => granted,
@@ -171,11 +178,11 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
     const b = doc.createElement('button'); b.type = 'button'; b.textContent = text; b.setAttribute('aria-label', label); b.title = label; b.onclick = action; controls.append(b); return b;
   };
   controls.hidden = options.controls === false;
-  button('+', 'Zoom in', () => zoomBy(1.6));
-  button('−', 'Zoom out', () => zoomBy(1 / 1.6));
-  button('⤢', 'Show everything', () => fit());
-  const globeButton = button('◍', 'Globe', () => setProjection(controller.state.mode === 'globe' ? 'flat' : 'globe'));
-  const streetButton = button('▦', 'Street detail', () => { if (controller.state.mode === 'street') world(); else void streets(); });
+  button('+', say.zoomIn, () => zoomBy(1.6));
+  button('−', say.zoomOut, () => zoomBy(1 / 1.6));
+  button('⤢', say.fit, () => fit());
+  const globeButton = button('◍', say.globe, () => setProjection(controller.state.mode === 'globe' ? 'flat' : 'globe'));
+  const streetButton = button('▦', say.streets, () => { if (controller.state.mode === 'street') world(); else void streets(); });
   streetButton.hidden = !options.streets;
 
   let status: 'loading' | 'ready' | 'failed' | 'off' = 'off';
@@ -188,9 +195,9 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
       note.replaceChildren();
       if (next === 'failed') {
         const again = doc.createElement('button');
-        again.type = 'button'; again.textContent = 'Retry'; again.onclick = () => void streets();
-        note.append('Street detail is unavailable. Your map still works.', again);
-      } else if (next === 'loading') note.append('Loading streets…');
+        again.type = 'button'; again.textContent = say.retry; again.onclick = () => void streets();
+        note.append(say.failed, again);
+      } else if (next === 'loading') note.append(say.loading);
       note.hidden = next === 'ready' || next === 'off';
     }
     root.dataset.engine = state.engine; root.dataset.theme = mode();
@@ -284,7 +291,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
       controller.streets.fitMarkers(all.map(([lng, lat]) => ({ lng, lat })), animate, pad());
       return;
     }
-    const goal = fitView(all, root.clientWidth, root.clientHeight, controller.state.mode === 'globe' ? 'globe' : 'flat', pad(), all.length > 1 ? 600 : 24);
+    const goal = fitView(all, root.clientWidth, root.clientHeight, controller.state.mode === 'globe' ? 'globe' : 'flat', pad(), all.length > 1 ? 24000 : 24);
     if (controller.state.mode === 'globe') goal.scale = Math.min(goal.scale, 14);
     controller.animateTo(goal, animate ? 700 : 0);
   }

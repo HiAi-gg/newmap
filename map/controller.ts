@@ -33,6 +33,8 @@ export interface ControllerState {
   engine: 'canvas2d' | 'three-globe' | 'maplibre-street';
   streetReady: boolean; streetFailed: boolean; webgl: boolean;
   painted: boolean; light: boolean; dragging: boolean;
+  /** The browser refused every canvas. Show the places as a list. */
+  failed: boolean;
   hover?: Target;
 }
 export interface ControllerOptions {
@@ -62,6 +64,8 @@ export interface ControllerOptions {
   onPoint?: (point: { lng: number; lat: number }) => void;
   onMove?: (target: Target, point: { lng: number; lat: number }, done: boolean) => void;
   onStreets?: (handle: StreetMapHandle | null) => void;
+  /** Return false when the subject changed while streets were open. The overview then stays where the person is. */
+  restoreView?: () => boolean;
 }
 const lngDelta = (n: number) => ((n + 180) % 360 + 360) % 360 - 180;
 
@@ -90,7 +94,7 @@ export function createMapController(host: HTMLElement, options: ControllerOption
   const state: ControllerState = {
     mode: options.mode ?? 'globe', origin: 'map', engine: 'canvas2d',
     view: { rotLng: 10, rotLat: 18, scale: 1, centerFlat: true, ...options.view },
-    streetReady: false, streetFailed: false, webgl: true, painted: false, light: false, dragging: false,
+    streetReady: false, streetFailed: false, webgl: true, painted: false, light: false, dragging: false, failed: false,
   };
   const quality = new GlobeQuality();
   if (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4) { quality.level = 'light'; state.light = true; }
@@ -201,7 +205,7 @@ export function createMapController(host: HTMLElement, options: ControllerOption
     const { width, height } = size();
     if (width < 8 || height < 8) return;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) { if (!state.failed) { state.failed = true; emit(); } return; }
     const dpr = Math.min(devicePixelRatio || 1, state.light ? 1 : 2);
     const w = Math.floor(width * dpr), h = Math.floor(height * dpr);
     if (canvas.width !== w) canvas.width = w;
@@ -279,7 +283,7 @@ export function createMapController(host: HTMLElement, options: ControllerOption
     set({ origin: state.mode, mode: 'street', hover: undefined, streetReady: false });
     return true;
   }
-  function exitStreets(desired?: Overview, keep = true) {
+  function exitStreets(desired?: Overview, keep = options.restoreView?.() ?? true) {
     stopZoom();
     const previous = state.mode === 'street' ? saved : null;
     const view = previous && keep ? previous : { ...state.view, scale: previous?.scale ?? state.view.scale };
