@@ -1,6 +1,6 @@
 {
   "name": "@hiai-gg/newmap",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "type": "module",
   "private": true,
   "license": "MIT",
@@ -26,6 +26,10 @@
     "./personal": {
       "types": "./dist/engine/personal.d.ts",
       "import": "./dist/personal.mjs"
+    },
+    "./native": {
+      "types": "./dist/native.d.ts",
+      "import": "./dist/native.mjs"
     }
   },
   "scripts": {

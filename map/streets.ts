@@ -1,8 +1,8 @@
 import type * as MapLibreNS from 'maplibre-gl';
-import { screenClusters } from './cluster';
+import { heatWeights, screenClusters } from './cluster';
 import { ICONS, TRAVEL, type IconName, type TravelIcon } from './icons';
 import { captionSides, stopLabelOffsets } from './labels';
-import { inkOn, palette as defaultPalette, type MapPalette, type MapThemeMode } from './palette';
+import { HEAT, inkOn, palette as defaultPalette, type MapPalette, type MapThemeMode } from './palette';
 import { TileHealth } from './viewport';
 
 export interface StreetMarker {
@@ -11,13 +11,18 @@ export interface StreetMarker {
   kind?: 'city' | 'stop' | 'place' | 'saved';
   selected?: boolean;
   color?: string; icon?: IconName;
+  /** Short text inside the pin instead of a number or icon, for example a price. */
+  text?: string;
   /** Permanent text next to the marker. */
   caption?: string;
 }
+export interface StreetHeatPoint { lng: number; lat: number; weight?: number }
+/** West, south, east, north in degrees. West is larger than east when the area crosses the date line. */
+export type MapBounds = [west: number, south: number, east: number, north: number];
 export interface StreetLine { id: string; path: [number, number][]; color?: string; width?: number; dashed?: boolean }
 export interface StreetArea { id: string; rings: [number, number][][]; color?: string; opacity?: number }
 export interface StreetSource {
-  /** Host supplied MapLibre GL JS 5 module. */
+  /** Host supplied MapLibre GL JS 5 or 6 module. */
   load: () => Promise<unknown>;
   /** Style JSON address for each theme. Pick a provider whose terms you accept. */
   style: (mode: MapThemeMode) => string;
@@ -37,6 +42,8 @@ export interface StreetMapOptions extends StreetSource {
   routeCoordinates?: [number, number][];
   /** Merge crowded markers into counted badges instead of hiding them. */
   cluster?: boolean;
+  /** How many markers count as crowded. Default 80. */
+  clusterFrom?: number;
   draggable?: boolean;
   controls?: boolean;
   /** Set false only when the host shows the provider credit itself. */
@@ -55,9 +62,13 @@ export interface StreetMapHandle {
   setRoute(coordinates: [number, number][] | null): void;
   setLines(lines: StreetLine[]): void;
   setAreas(areas: StreetArea[]): void;
+  /** Density or value of many places. null removes it. */
+  setHeat(points: StreetHeatPoint[] | null): void;
+  /** The area in view. */
+  getBounds(): MapBounds;
   setTraveler(point: [number, number] | null, color?: string, look?: { icon: TravelIcon; bearing: number; picture?: string; ink?: string }): void;
   /** Merge crowded places or show each one. */
-  setCluster(on: boolean): void;
+  setCluster(on: boolean, from?: number): void;
   flyTo(lng: number, lat: number, zoom?: number): void;
   jumpTo(lng: number, lat: number, zoom?: number): void;
   zoomBy(delta: number): void;
@@ -85,7 +96,7 @@ export async function createStreetMap(opts: StreetMapOptions): Promise<StreetMap
   const prefix = opts.prefix ?? 'nm', paint = opts.palette ?? defaultPalette;
   const reduced = (ms: number) => matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : ms;
   let theme = opts.theme, markers = opts.markers, lines: StreetLine[] = [], areas: StreetArea[] = [];
-  let road = opts.routeCoordinates ?? null;
+  let road = opts.routeCoordinates ?? null, heat: StreetHeatPoint[] | null = null;
   let styleReady = false, stopped = false, disposed = false;
   let map: MapLibreNS.Map;
   try {
@@ -121,8 +132,25 @@ export async function createStreetMap(opts: StreetMapOptions): Promise<StreetMap
       put(prefix + '-areas', collection(areas.map(a => ({ type: 'Feature', properties: { color: a.color ?? p.routeLine, opacity: a.opacity ?? .28 }, geometry: { type: 'Polygon', coordinates: a.rings } }))));
       put(prefix + '-lines', collection(lines.filter(l => l.path.length > 1).map(l => ({ type: 'Feature', properties: { color: l.color ?? p.routeLine, width: l.width ?? 4, dashed: !!l.dashed }, geometry: { type: 'LineString', coordinates: unwrap(l.path) } }))));
       put(prefix + '-walking-route', collection(road && road.length > 1 ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: road } }] : []));
+      const above = map.getStyle().layers.find(l => l.type === 'symbol')?.id;
+      if (heat?.length || map.getSource(prefix + '-heat')) {
+        const weigh = heatWeights(heat ?? []);
+        put(prefix + '-heat', collection((heat ?? []).map((h, i) => ({ type: 'Feature', properties: { weight: weigh[i] }, geometry: { type: 'Point', coordinates: [h.lng, h.lat] } }))));
+        // Many places add up to a solid patch, so each one counts less.
+        const each = Math.min(1, Math.sqrt(40 / Math.max(1, heat?.length ?? 1)));
+        const intensity = ['interpolate', ['linear'], ['zoom'], 5, .7 * each, 12, 1.6 * each, 15, 2] as never;
+        if (map.getLayer(prefix + '-heat')) map.setPaintProperty(prefix + '-heat', 'heatmap-intensity', intensity);
+        else {
+          const colors = p.heat ?? HEAT;
+          map.addLayer({ id: prefix + '-heat', type: 'heatmap', source: prefix + '-heat', paint: {
+            'heatmap-weight': ['get', 'weight'], 'heatmap-intensity': intensity,
+            'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 5, 18, 12, 38, 16, 70],
+            'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 13, .8, 17, .4],
+            'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(0,0,0,0)', ...colors.flatMap((c, i) => [.12 + .88 * i / Math.max(1, colors.length - 1), c])] as never,
+          } }, above);
+        }
+      }
       if (!map.getLayer(prefix + '-area-fill')) {
-        const above = map.getStyle().layers.find(l => l.type === 'symbol')?.id;
         map.addLayer({ id: prefix + '-area-fill', type: 'fill', source: prefix + '-areas', paint: { 'fill-color': ['get', 'color'], 'fill-opacity': ['get', 'opacity'] } }, above);
         map.addLayer({ id: prefix + '-area-line', type: 'line', source: prefix + '-areas', paint: { 'line-color': ['get', 'color'], 'line-width': 1.5 } }, above);
         map.addLayer({ id: prefix + '-line-case', type: 'line', source: prefix + '-lines', layout: round, paint: { 'line-color': p.routeGlow, 'line-width': ['+', ['get', 'width'], 4] } });
@@ -182,19 +210,21 @@ export async function createStreetMap(opts: StreetMapOptions): Promise<StreetMap
     el.dataset.stopId = item.id;
     if (item.selected) el.dataset.selected = 'true';
     const fill = item.selected && !item.color ? p.pinSelected : item.color ?? (item.kind === 'saved' ? p.pinSaved : item.kind === 'place' ? p.pinPlace : p.pinCity);
+    const wide = item.text ? '9px' : '7px';
     const ink = inkOn(fill, opts.palette ? '#151023' : undefined, opts.palette ? '#fff7ed' : undefined);
-    el.style.cssText = 'min-width:28px;height:28px;padding:0 7px;border-radius:999px;background:' + fill + ';color:' + ink +
+    el.style.cssText = 'min-width:28px;height:28px;white-space:nowrap;padding:0 ' + wide + ';border-radius:999px;background:' + fill + ';color:' + ink +
       ';border:2px solid ' + p.pinStroke + ';font:800 12px/1 ' + (opts.font ?? 'system-ui,sans-serif') +
       ';box-shadow:0 4px 12px rgba(0,0,0,.32);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;' +
       (item.selected ? 'transform:scale(1.22);z-index:10;' : '');
-    if (item.icon) {
+    if (item.text) { el.textContent = item.text; el.setAttribute('aria-label', item.label + ', ' + item.text); }
+    else if (item.icon) {
       el.style.padding = '0';
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS(svg.namespaceURI, 'path');
       svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', '16'); svg.setAttribute('height', '16'); svg.setAttribute('aria-hidden', 'true');
       path.setAttribute('d', ICONS[item.icon]); path.setAttribute('fill', 'currentColor'); path.setAttribute('fill-rule', 'evenodd');
       svg.append(path); el.append(svg);
     } else el.textContent = item.order != null ? String(item.order) : '•';
-    if (item.caption) {
+    if (item.caption && !item.text) {
       const text = document.createElement('span');
       text.textContent = item.caption; text.setAttribute('aria-hidden', 'true');
       text.style.cssText = 'position:absolute;left:calc(100% + 5px);white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis;pointer-events:none;font-weight:650;line-height:1.3;color:' +
@@ -204,6 +234,18 @@ export async function createStreetMap(opts: StreetMapOptions): Promise<StreetMap
     return { el, fill };
   }
 
+  const limit = () => opts.cluster ? opts.clusterFrom ?? 80 : 80;
+  /** Below building level a dense heat map replaces plain pins. */
+  const hot = () => !!heat && heat.length > 12 && map.getZoom() < 13 && !markers.some(m => m.selected);
+  let opened = new Set<string>();
+  /** Zoom into a group. Places at one address cannot be separated, so each click opens the next one. */
+  function openGroup(members: StreetMarker[]) {
+    if (map.getZoom() < 15.5) { fitMarkers(members); return; }
+    if (members.every(m => opened.has(m.id))) opened = new Set();
+    const next = members.find(m => !opened.has(m.id))!;
+    opened.add(next.id); opts.onSelectMarker?.(next.id);
+  }
+
   function renderMarkers(list: StreetMarker[]) {
     markers = list;
     if (dragging || disposed) return;
@@ -211,26 +253,30 @@ export async function createStreetMap(opts: StreetMapOptions): Promise<StreetMap
     const focused = document.activeElement?.getAttribute?.('data-stop-id') ?? null;
     while (attached.length) attached.pop()!.remove();
     const p = paint(theme);
-    const crowded = list.length > 80, bounds = crowded ? map.getBounds() : null;
+    const bare = hot(), bounds = list.length > 80 ? map.getBounds() : null;
     const visible: (StreetMarker & { x: number; y: number })[] = [];
     for (const item of list) {
+      if (bare && !item.text) continue;
       // Route stops are never culled.
       if (bounds && !item.selected && item.kind !== 'stop' && !bounds.contains([item.lng, item.lat])) continue;
       const { x, y } = map.project([item.lng, item.lat]);
       visible.push({ ...item, x, y });
     }
+    const crowded = visible.length > limit() || list.length > 80;
     const stay = crowded ? visible.filter(v => v.selected || v.kind === 'stop') : visible;
     const groups = [
       ...stay.map(anchor => ({ anchor, members: [anchor] })),
-      ...(crowded ? screenClusters(visible.filter(v => !stay.includes(v)), opts.cluster ? 44 : 28) : []),
+      ...(crowded ? screenClusters(visible.filter(v => !stay.includes(v)), opts.cluster ? visible.some(v => v.text) ? 56 : 44 : 28) : []),
     ];
     for (const { anchor: item, members } of groups) {
+      // The heat itself shows where places crowd together.
+      if (members.length > 1 && heat && map.getZoom() < 13) continue;
       if (opts.cluster && members.length > 1) {
         const badge = document.createElement('button');
         badge.type = 'button'; badge.className = prefix + '-street-cluster'; badge.textContent = String(members.length);
         badge.setAttribute('aria-label', members.length + ' places. Zoom in');
         badge.style.cssText = 'width:36px;height:36px;border-radius:50%;cursor:pointer;font:800 13px/1 system-ui,sans-serif;background:' + p.pinCity + ';color:' + inkOn(p.pinCity) + ';border:2px solid ' + p.pinStroke + ';box-shadow:0 0 0 5px color-mix(in srgb,' + p.pinCity + ' 28%,transparent)';
-        badge.onclick = event => { event.stopPropagation(); fitMarkers(members); };
+        badge.onclick = event => { event.stopPropagation(); openGroup(members); };
         attached.push(new gl.Marker({ element: badge }).setLngLat([item.lng, item.lat]).addTo(map));
         continue;
       }
@@ -269,7 +315,7 @@ export async function createStreetMap(opts: StreetMapOptions): Promise<StreetMap
   });
   map.on('moveend', () => {
     if (disposed) return;
-    if (markers.length > 80) renderMarkers(markers); else positionCaptions();
+    if (markers.length > Math.min(80, limit()) || heat) renderMarkers(markers); else positionCaptions();
     const c = map.getCenter().wrap();
     opts.onZoomChange?.(map.getZoom(), [c.lng, c.lat]);
   });
@@ -304,7 +350,12 @@ export async function createStreetMap(opts: StreetMapOptions): Promise<StreetMap
     setRoute(next) { road = next; paintShapes(); },
     setLines(next) { lines = next; paintShapes(); },
     setAreas(next) { areas = next; paintShapes(); },
-    setCluster(on) { if (!!opts.cluster !== on) { opts.cluster = on; renderMarkers(markers); } },
+    setCluster(on, from) { if (!!opts.cluster !== on || opts.clusterFrom !== from) { opts.cluster = on; opts.clusterFrom = from; renderMarkers(markers); } },
+    setHeat(next) { const was = !!heat; heat = next; paintShapes(); if (was || next) renderMarkers(markers); },
+    getBounds() {
+      const b = map.getBounds(), wrap = (n: number) => n - 360 * Math.floor((n + 180) / 360);
+      return b.getEast() - b.getWest() >= 360 ? [-180, b.getSouth(), 180, b.getNorth()] : [wrap(b.getWest()), b.getSouth(), wrap(b.getEast()), b.getNorth()];
+    },
     setTraveler(point, color, look) {
       const kind = look && (look.picture ?? (look.icon === 'dot' ? undefined : look.icon));
       if (!point || kind !== travelKind) { traveler?.remove(); traveler = undefined; travelKind = kind; }
@@ -369,6 +420,11 @@ export function tintOpenMapTiles(map: any, mode: MapThemeMode, p: MapPalette, pr
     const id = layer.id.toLowerCase();
     if (layer['source-layer'] === 'building') source ??= layer.source;
     if (layer.type === 'symbol') symbol ??= layer.id;
+    // Dark provider styles draw black roads and dim names. The palette keeps both readable.
+    if (mode === 'dark' && layer.type === 'line' && /highway|road|street/.test(id) && !/area/.test(id)) set(layer.id, 'line-color', /casing/.test(id) ? p.land : /motorway|major|trunk|primary/.test(id) ? p.roadMain : p.roadMinor);
+    else if (mode === 'dark' && layer.type === 'line' && /boundary|border/.test(id)) set(layer.id, 'line-color', p.border);
+    else if (mode === 'dark' && layer.type === 'fill' && /residential|suburb/.test(id)) set(layer.id, 'fill-color', p.buildingBase);
+    else if (mode === 'dark' && layer.type === 'symbol') { set(layer.id, 'text-color', p.labelText); set(layer.id, 'text-halo-color', p.labelHalo); }
     if (layer.type === 'background') set(layer.id, 'background-color', p.land);
     else if (layer.type === 'fill' && id.includes('water')) set(layer.id, 'fill-color', p.ocean);
     else if (layer.type === 'fill' && /park|wood|grass|landcover/.test(id)) set(layer.id, 'fill-color', p.park);

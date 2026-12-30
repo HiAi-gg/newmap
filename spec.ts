@@ -12,6 +12,10 @@ export type Marker = {
   /** Public https page opened by the reader. Never loaded automatically. */
   url?: string;
   layer?: string;
+  /** Short text inside the pin, for example a price. Up to 16 characters. */
+  text?: string;
+  /** Strength on a heat map, zero or more. The largest value is the hottest. */
+  weight?: number;
 };
 export type Layer = { id: string; name: string; visible?: boolean };
 export type RouteMode = "flight" | "line" | "walk" | "bike" | "drive";
@@ -51,6 +55,8 @@ export type MapSpec = {
   labels?: boolean;
   /** Merge crowded markers. Default true. */
   cluster?: boolean;
+  /** Merge crowded markers once more than this many are in view. Without it the renderer decides, at about 60 to 80. */
+  clusterFrom?: number;
   /** "streets" asks the host for street detail. The host decides whether to allow it. */
   basemap?: "atlas" | "streets";
 };
@@ -123,6 +129,7 @@ export function validate(data: unknown): MapSpec {
     )
       throw Error(p + ".coordinates");
     if (m.icon !== undefined && !isIcon(m.icon)) throw Error(p + ".icon");
+    if (m.weight !== undefined && !(Number.isFinite(m.weight) && m.weight >= 0)) throw Error(p + ".weight");
     return compact<Marker>({
       id: m.id,
       label: m.label,
@@ -133,6 +140,8 @@ export function validate(data: unknown): MapSpec {
       icon: m.icon,
       url: safeUrl(m.url),
       layer: m.layer === undefined ? undefined : key(m.layer, p + ".layer"),
+      text: text(m.text, 16, p + ".text")?.trim() || undefined,
+      weight: m.weight,
     });
   });
   const out: MapSpec = { version: 1, markers };
@@ -227,6 +236,10 @@ export function validate(data: unknown): MapSpec {
   }
   if (s.labels === false) out.labels = false;
   if (s.cluster === false) out.cluster = false;
+  if (s.clusterFrom !== undefined) {
+    if (!Number.isInteger(s.clusterFrom) || s.clusterFrom < 2 || s.clusterFrom > 1000) throw Error("clusterFrom");
+    out.clusterFrom = s.clusterFrom;
+  }
   if (s.basemap !== undefined) {
     if (!["atlas", "streets"].includes(s.basemap)) throw Error("basemap");
     if (s.basemap === "streets") out.basemap = "streets";

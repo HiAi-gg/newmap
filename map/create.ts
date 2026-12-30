@@ -1,5 +1,5 @@
 import { geoDistance } from 'd3-geo';
-import { passportProjection, projectedPoint, type FlatProjection } from '../engine/personal';
+import { passportProjection, projectedPoint, unprojectPassport, type FlatProjection } from '../engine/personal';
 import { distanceKm, type Point } from '../layers';
 import { draft, type MapSpec } from '../spec';
 import { coarseAtlas, pieceAt, readAtlas, type Atlas } from './atlas';
@@ -8,7 +8,7 @@ import { isTravelIcon, TRAVEL_BY_MODE, type TravelIcon } from './icons';
 import { atlasOverview, numbered, routePath, routesOf, travelInk, valueScale, visibleMarkers, type Scene } from './overview';
 import { palette, type MapPalette, type MapThemeMode } from './palette';
 import { track } from './routing';
-import { createStreetMap, type StreetArea, type StreetLine, type StreetMapHandle, type StreetSource } from './streets';
+import { createStreetMap, type MapBounds, type StreetArea, type StreetLine, type StreetMapHandle, type StreetSource } from './streets';
 
 export interface MapView { projection: 'flat' | 'globe'; center: Point; zoom: number }
 export interface CreateMapOptions {
@@ -26,7 +26,13 @@ export interface CreateMapOptions {
   /** More rows for closer zooms. A function is called only when someone zooms in. */
   towns?: Scene['context'] | (() => Promise<Scene['context']>);
   globe?: (host: HTMLElement, lost: () => void, size: { width: number; height: number }) => Promise<GlobeLayer | null>;
-  controls?: boolean; legend?: boolean; card?: boolean;
+  /** Stay on the street map when someone zooms out. By default a far view returns to the overview. */
+  keepStreets?: boolean;
+  /** Tilt of the street map in degrees. Default 40. Use 0 for listings and search by area. */
+  pitch?: number;
+  /** Show all buttons, none, or only the listed ones. */
+  controls?: boolean | ('zoom' | 'fit' | 'globe' | 'streets')[];
+  legend?: boolean; card?: boolean;
   /** Replace the built-in English interface texts. */
   messages?: Partial<typeof MESSAGES>;
   interactive?: boolean;
@@ -38,6 +44,8 @@ export interface CreateMapOptions {
   onPoint?: (point: Point) => void;
   onMoveMarker?: (id: string, point: Point, done: boolean) => void;
   onView?: (view: MapView, engine: ControllerState['engine']) => void;
+  /** The area in view, a moment after the map stops moving. Null on a globe that shows space around it. */
+  onBounds?: (bounds: MapBounds | null) => void;
   onPlay?: (state: { playing: boolean; progress: number; stop: number }) => void;
   onStreets?: (status: 'loading' | 'ready' | 'failed' | 'off') => void;
 }
@@ -148,14 +156,14 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
     globe: options.globe,
     view: { flat: spec.projection, ...(spec.view ? { rotLng: spec.view.center[0], rotLat: spec.view.center[1], scale: spec.view.zoom } : {}) },
     mode: spec.view?.projection === 'globe' ? 'globe' : 'map',
-    maxScale: 30000, streetScale: 70, maxHandoverZoom: 9, streetPitch: 40,
+    maxScale: 30000, streetScale: 70, maxHandoverZoom: 9, streetPitch: options.pitch ?? 40, streetExit: !options.keepStreets,
     interactive: options.interactive, wheel: options.wheel,
     label: (spec.title ? spec.title + '. ' : '') + say.map,
     draggable: target => !!options.editable && target.kind === 'marker',
     // Automatic detail starts only after the person agreed to the street provider.
     allowStreets: () => granted && !held,
     streets: options.streets && (request => createStreetMap({
-      ...options.streets!, ...request, palette: options.palette ?? options.streets!.palette, controls: false, credit: false, cluster: spec.cluster !== false,
+      ...options.streets!, ...request, palette: options.palette ?? options.streets!.palette, controls: false, credit: false, cluster: spec.cluster !== false, clusterFrom: spec.clusterFrom,
       theme: mode(), markers: streetMarkers(), draggable: options.editable,
       onClick: (lng, lat) => options.onPoint?.([lng, lat]),
       onMoveMarker: (id, lng, lat) => options.onMoveMarker?.(id, [lng, lat], true),
@@ -184,13 +192,16 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
   };
   controls.hidden = options.controls === false;
   covered = () => controls.hidden ? undefined : [[controls.offsetLeft - 4, controls.offsetTop - 4, controls.offsetLeft + controls.offsetWidth, controls.offsetTop + controls.offsetHeight + 4]];
-  button('+', say.zoomIn, () => zoomBy(1.6));
-  button('−', say.zoomOut, () => zoomBy(1 / 1.6));
-  button('⤢', say.fit, () => fit());
+  const wants = (name: 'zoom' | 'fit' | 'globe' | 'streets') => !Array.isArray(options.controls) || options.controls.includes(name);
+  button('+', say.zoomIn, () => zoomBy(1.6)).hidden = !wants('zoom');
+  button('−', say.zoomOut, () => zoomBy(1 / 1.6)).hidden = !wants('zoom');
+  button('⤢', say.fit, () => fit()).hidden = !wants('fit');
   const globeButton = button('◍', say.globe, () => setProjection(controller.state.mode === 'globe' ? 'flat' : 'globe'));
   const streetButton = button('▦', say.streets, () => { if (controller.state.mode === 'street') world(); else void streets(); });
-  streetButton.hidden = !options.streets;
+  streetButton.hidden = !options.streets || !wants('streets');
+  globeButton.hidden = !wants('globe');
 
+  let settle: ReturnType<typeof setTimeout> | undefined;
   let status: 'loading' | 'ready' | 'failed' | 'off' = 'off';
   function onState(state: ControllerState) {
     if (!tip) return;
@@ -199,6 +210,8 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
       status = next; options.onStreets?.(next);
       if (next === 'ready' && frameStreets) { frameStreets = false; controller.streets?.fitMarkers(points().map(([lng, lat]) => ({ lng, lat })), false, pad()); }
       note.replaceChildren();
+      // The overview takes over the framing that the street map did not get to do.
+      if (next === 'failed' && frameStreets) { frameStreets = false; requestAnimationFrame(() => { if (!destroyed) fit(false); }); }
       if (next === 'failed') {
         const again = doc.createElement('button');
         again.type = 'button'; again.textContent = say.retry; again.onclick = () => void streets();
@@ -211,7 +224,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
     streetButton.setAttribute('aria-pressed', String(state.mode === 'street'));
     const h = state.hover && !state.dragging && state.mode !== 'street' ? state.hover : undefined;
     const at = h && projectedPoint(passportProjection(state.mode === 'globe' ? 'orthographic' : 'equalEarth', root.clientWidth, root.clientHeight, state.view), state.mode === 'globe' ? 'orthographic' : 'equalEarth', state.view, h.lng, h.lat);
-    tip.hidden = !at || (h!.kind === 'marker' && spec.labels !== false);
+    tip.hidden = !at || (h!.kind === 'marker' && spec.labels !== false && !spec.markers.find(m => m.id === h!.id)?.text);
     if (at) { tip.textContent = h!.name ?? ''; tip.style.left = Math.max(60, Math.min(root.clientWidth - 60, at.x)) + 'px'; tip.style.top = Math.max(34, at.y) + 'px'; }
     credits(state);
     if (!asked && options.towns && context && state.mode !== 'street' && state.view.scale > 9) {
@@ -219,6 +232,23 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
       lazy(options.towns as (() => Promise<Scene['context']>) | undefined, value => { towns = value; });
     }
     options.onView?.(getView(), state.engine);
+    if (options.onBounds) { clearTimeout(settle); settle = setTimeout(() => { if (!destroyed) options.onBounds!(getBounds()); }, 160); }
+  }
+  /** The area in view. The curved edges of the overview make it the smallest box around that area. */
+  function getBounds(): MapBounds | null {
+    const s = controller.state;
+    if (s.mode === 'street' && controller.streets && s.streetReady) return controller.streets.getBounds();
+    const { width, height } = controller.frame(), kind = s.mode === 'globe' ? 'orthographic' as const : 'equalEarth' as const;
+    const wrap = (n: number) => n - 360 * Math.floor((n + 180) / 360);
+    let west = 0, east = 0, south = 90, north = -90;
+    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) {
+      const at = unprojectPassport(width * i / 8, height * j / 8, s.view, width, height, kind);
+      if (!at) { if (kind === 'orthographic') return null; continue; }
+      const d = wrap(at.lng - s.view.rotLng);
+      west = Math.min(west, d); east = Math.max(east, d); south = Math.min(south, at.lat); north = Math.max(north, at.lat);
+    }
+    if (south > north) return null;
+    return east - west > 350 ? [-180, south, 180, north] : [wrap(s.view.rotLng + west), south, wrap(s.view.rotLng + east), north];
   }
   function credits(state = controller.state) {
     const roads = [...new Set(routesOf(spec).map(r => r.attribution).filter(Boolean))];
@@ -234,17 +264,20 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
     }
   }
 
+  let heated: { handle?: StreetMapHandle; key?: string } = {};
   const streetMarkers = () => {
     const order = numbered(spec);
     return visibleMarkers(spec).map(m => ({
       id: m.id, lng: m.coordinates[0], lat: m.coordinates[1], label: m.label, order: order.get(m.id), color: m.color ?? spec.accent, icon: m.icon,
-      kind: order.has(m.id) ? 'stop' as const : 'place' as const, selected: m.id === selected, caption: spec.labels === false ? undefined : m.label,
+      kind: order.has(m.id) ? 'stop' as const : 'place' as const, selected: m.id === selected, caption: spec.labels === false ? undefined : m.label, text: m.text,
     }));
   };
   function syncStreets(handle: StreetMapHandle | null = controller.streets) {
     if (!handle) return;
     handle.setTheme(mode());
-    handle.setCluster(spec.cluster !== false);
+    handle.setCluster(spec.cluster !== false, spec.clusterFrom);
+    const heat = spec.style === 'heat' ? visibleMarkers(spec).map(m => ({ lng: m.coordinates[0], lat: m.coordinates[1], weight: m.weight })) : null, key = JSON.stringify(heat);
+    if (handle !== heated.handle || key !== heated.key) { heated = { handle, key }; handle.setHeat(heat); }
     handle.setMarkers(streetMarkers());
     const p = paints(mode()), accent = spec.accent;
     handle.setLines([
@@ -298,6 +331,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
   const pad = () => { const p = options.padding ?? {}; const base = Math.min(56, root.clientWidth / 9); return { top: base + (p.top ?? 0), right: Math.max(base, options.controls === false ? 0 : 74) + (p.right ?? 0), bottom: base + (p.bottom ?? 0), left: base + (p.left ?? 0) }; };
   function fit(animate = true) {
     const all = points();
+    if (controller.state.mode === 'street' && !controller.state.streetReady) { frameStreets = all.length > 0; return; }
     if (controller.state.mode === 'street' && controller.streets && all.length) {
       controller.streets.fitMarkers(all.map(([lng, lat]) => ({ lng, lat })), animate, pad());
       return;
@@ -331,7 +365,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
     else controller.animateTo({ lng: m.coordinates[0], lat: m.coordinates[1] });
   }
   /** Open street detail for the current area. Resolves false when declined or unavailable. */
-  async function streets() {
+  async function streets(first = false) {
     if (!options.streets || destroyed) return false;
     if (!granted) { granted = await (options.confirmStreets?.() ?? true); if (!granted || destroyed) return false; }
     held = false;
@@ -340,7 +374,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
     // Frame the author's objects when the overview is still far away.
     const span = at.length > 1 ? Math.max(...at.map(p => geoDistance(at[0], p))) * 6371 : 0;
     const near = chosen ?? (at.length && span < 60 ? undefined : null);
-    frameStreets = near === undefined;
+    frameStreets = near === undefined || first && !spec.view && at.length > 0;
     const entered = near === null ? (controller.state.streetFailed ? controller.retryStreets({ lng: v.rotLng, lat: v.rotLat, zoom: 5 }) : controller.enterStreets({ lng: v.rotLng, lat: v.rotLat, zoom: Math.max(4, Math.log2(v.scale * Math.min(width, height * 2) / 205)) }))
       : (() => { const c: Point = near?.coordinates ?? [at.reduce((s, p) => s + p[0], 0) / at.length, at.reduce((s, p) => s + p[1], 0) / at.length]; const target = { lng: c[0], lat: c[1], zoom: chosen ? 14.5 : 13 }; return controller.state.streetFailed ? controller.retryStreets(target) : controller.enterStreets(target); })();
     return entered;
@@ -423,7 +457,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
   };
   requestAnimationFrame(() => setTimeout(refine, 60));
   // A document may ask for streets. Only the host configuration can allow them.
-  if (spec.basemap === 'streets' && options.streets) requestAnimationFrame(() => void streets());
+  if (spec.basemap === 'streets' && options.streets) requestAnimationFrame(() => void streets(true));
 
   return {
     element: root, controller,
@@ -447,7 +481,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
     setPadding(next: CreateMapOptions['padding']) { options.padding = next; },
     /** Move the camera to a point. zoom is the overview scale, 1 shows the whole world. */
     animate: ([lng, lat]: Point, zoom?: number) => controller.animateTo({ lng, lat, scale: zoom }),
-    streets, world,
+    streets: () => streets(), world, getBounds,
     play: start, pause, reset, seek(value: number) { pause(); place(value); },
     /** Render the current overview, including the visible credit, to PNG. */
     async image() {
@@ -461,7 +495,7 @@ export function createMap(host: HTMLElement, options: CreateMapOptions) {
     },
     destroy() {
       if (destroyed) return;
-      destroyed = true; if (play) cancelAnimationFrame(play.frame);
+      destroyed = true; clearTimeout(settle); if (play) cancelAnimationFrame(play.frame);
       dark.removeEventListener('change', recolor); controller.destroy(); root.remove();
     },
   };

@@ -1,5 +1,19 @@
 # NewMap releases
 
+## 1.8.0
+
+For listings, shops, hotels and other catalogs.
+
+- **Text on a pin.** `marker.text` puts up to 16 characters inside the pin, such as a price. Works on the overview, the globe and the street map. In Studio it is the field "Text on the pin". CSV and GeoJSON import read a `text` column.
+- **Heat map on streets.** `style: "heat"` now also draws on the street map. Before, only the overview showed it. `marker.weight` sets the strength of a place, for example its price per square meter, and `palette.heat` sets the colors.
+- **Search in this area.** `onBounds` reports the area in view after the map stops, and `map.getBounds()` returns it at any time.
+- **Grouping from any number.** `clusterFrom: 8` merges crowded places once more than 8 are in view. Clicking a group of places at one address opens them one after another.
+- Roads, borders and names are now readable on the dark street map.
+- `keepStreets`, `pitch` and a list of `controls` for pages that show only a street map.
+- `createStreetMap` has `setHeat`, `getBounds` and `clusterFrom` for products with their own interface.
+
+All of this is optional. Saved maps, links and earlier calls work as before, and earlier versions open the new maps without the new details.
+
 ## 1.7.1
 
 - Bus, train and ship are no longer travel icons, because NewMap does not build routes for them. A map that already uses one opens with the icon of its way of travel. The train and ship icons for places stay.

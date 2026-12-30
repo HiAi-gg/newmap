@@ -62,6 +62,9 @@ function details(row: Record<string, unknown>): Partial<Marker> {
   const all = {
     description: text(row.description, 2000), date: text(row.date, 40), url,
     color: color && /^#[0-9a-f]{6}$/i.test(color) ? color : undefined, icon: isIcon(row.icon) ? row.icon : undefined,
+    // Longer text is prose from someone else's file, not a pin.
+    text: (text(row.text, 17)?.length ?? 17) <= 16 ? text(row.text, 16) : undefined,
+    weight: String(row.weight ?? "").trim() && Number(row.weight) >= 0 && Number.isFinite(Number(row.weight)) ? Number(row.weight) : undefined,
   };
   return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined));
 }

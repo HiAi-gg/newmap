@@ -44,7 +44,7 @@ const tools = [
         layers: { type: "array", items: { type: "object", required: ["id", "name"], properties: { id: string, name: string, visible: { type: "boolean" } } } },
         projection: { type: "string", enum: ["equalEarth", "mercator"], description: "Flat map drawing. equalEarth keeps true areas and is the default. mercator keeps angles." },
         view: { type: "object", required: ["projection", "center", "zoom"], properties: { projection: { type: "string", enum: ["flat", "globe"] }, center: pair, zoom: { type: "number" } } },
-        labels: { type: "boolean" }, cluster: { type: "boolean" }, basemap: { type: "string", enum: ["atlas", "streets"] },
+        labels: { type: "boolean" }, cluster: { type: "boolean" }, clusterFrom: { type: "integer", minimum: 2, maximum: 1000, description: "Merge crowded markers once more than this many are in view" }, basemap: { type: "string", enum: ["atlas", "streets"] },
         values: { type: "object", additionalProperties: { type: "number" } },
         markers: {
           type: "array",
@@ -57,6 +57,8 @@ const tools = [
               description: string, date: string, url: { type: "string", description: "Public https page" },
               color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" }, icon: { type: "string", enum: icons },
               layer: { type: "string", description: "Id from layers" },
+              text: { type: "string", maxLength: 16, description: "Short text inside the pin, for example a price" },
+              weight: { type: "number", minimum: 0, description: "Strength on a heat map. The largest value is the hottest." },
             },
             required: ["id", "label", "coordinates"],
           },
@@ -200,7 +202,7 @@ if (import.meta.main) {
     if (!offline.includes('id="offline-cities"')) throw Error("Missing offline index");
     await Bun.write("dist/offline.html", offline);
     await Bun.write("dist/newmap.mjs", sdk);
-    for (const [file,entry] of [["map","map"],["core","core"],["engine","engine"],["personal","engine/personal"]]) {
+    for (const [file,entry] of [["map","map"],["core","core"],["engine","engine"],["personal","engine/personal"],["native","native"]]) {
       await Bun.write("dist/"+file+".mjs", "/*"+licenses.replaceAll("*/","* /")+"*/\n"+await bundle(entry));
     }
     for (const [name, path] of Object.entries(assets)) await Bun.write("dist/" + name, Bun.file(path));

@@ -2,10 +2,10 @@ import { geoDistance, geoGraticule, geoGraticule10, geoPath, type GeoProjection 
 import { passportProjection, projectedPoint, unprojectPassport } from '../engine/personal';
 import type { MapSpec, Marker, Route } from '../spec';
 import { coarseAtlas, districtPieces, pieceAt, type Atlas, type Piece } from './atlas';
-import { screenClusters } from './cluster';
+import { heatWeights, screenClusters } from './cluster';
 import type { Frame, OverviewRenderer, Target } from './controller';
 import { ICONS, TRAVEL, type TravelIcon } from './icons';
-import { inkOn, type MapPalette } from './palette';
+import { HEAT, inkOn, type MapPalette } from './palette';
 import { flightArc } from './routing';
 import type { Point } from '../layers';
 
@@ -30,7 +30,6 @@ function capitals(rows: NonNullable<Scene['context']>) {
   if (!list) seats.set(rows, list = rows.filter(r => r[4]));
   return list;
 }
-export const HEAT = ['#2c7fb8', '#41b6c4', '#c7e9b4', '#fed976', '#fd8d3c', '#e31a1c'];
 export const RAMP = { light: ['#dcefee', '#a9d8d3', '#67b5b4', '#2f8794', '#0d5668'], dark: ['#21485a', '#27687a', '#2f8f95', '#57bcae', '#a8ead0'] };
 
 /** The badge is white in both themes, so its glyph needs a dark ink. */
@@ -75,11 +74,18 @@ const glyph = (name: keyof typeof ICONS) => {
 };
 const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 type Box = [number, number, number, number];
-type Placed = { marker: Marker; x: number; y: number; id: string };
+const TEXT_FONT = '700 12px ' + FONT;
+/** Half the width of a pin with text, or 0 for a round pin. */
+function textHalf(ctx: CanvasRenderingContext2D, marker: Marker) {
+  if (!marker.text) return 0;
+  ctx.font = TEXT_FONT;
+  return Math.max(14, ctx.measureText(marker.text).width / 2 + 9);
+}
+type Placed = { half?: number; marker: Marker; x: number; y: number; id: string };
 
 export function atlasOverview(scene: () => Scene): OverviewRenderer {
   let groups: { anchor: Placed; members: Placed[] }[] = [];
-  let heat: { canvas: HTMLCanvasElement; lut: Uint8ClampedArray } | undefined;
+  let heat: { canvas: HTMLCanvasElement; lut: Uint8ClampedArray; colors: string } | undefined;
   const modeOf = (f: Frame) => f.mode === 'globe' ? 'orthographic' as const : 'equalEarth' as const;
   const project = (f: Frame) => passportProjection(modeOf(f), f.width, f.height, f.view).precision(f.moving ? .8 : .4);
 
@@ -173,18 +179,24 @@ export function atlasOverview(scene: () => Scene): OverviewRenderer {
       if (at && at.x > -40 && at.y > -40 && at.x < width + 40 && at.y < height + 40) placed.push({ marker, id: marker.id, ...at });
     }
     const hot = spec.style === 'heat' && placed.length > 0;
-    if (hot) heatmap(ctx, placed, width, height);
+    if (hot) heatmap(ctx, placed, width, height, p.heat ?? HEAT);
 
     const boxes: Box[] = [...s.reserved ?? []];
     const free = (b: Box) => boxes.every(o => b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3]);
-    const clustering = spec.cluster !== false && placed.length > 60;
-    const pinned = clustering ? placed.filter(q => q.id === s.selected || order.has(q.id)) : placed;
-    groups = hot && !s.selected && placed.length > 12 ? [] : [
+    const clustering = spec.cluster !== false && placed.length > (spec.clusterFrom ?? 60);
+    // A dense heat map hides plain pins. Pins with text carry a value and stay.
+    const shown = hot && !s.selected && placed.length > 12 ? placed.filter(q => q.marker.text) : placed;
+    const pinned = clustering ? shown.filter(q => q.id === s.selected || order.has(q.id)) : shown;
+    groups = [
       ...pinned.map(anchor => ({ anchor, members: [anchor] })),
-      ...(clustering ? screenClusters(placed.filter(q => !pinned.includes(q)), 38) : []),
-    ];
+      ...(clustering ? screenClusters(shown.filter(q => !pinned.includes(q)), shown.some(q => q.marker.text) ? 56 : 38) : []),
+    ].filter(g => !hot || g.members.length === 1 || placed.length <= 12)
+      // Groups go first, so the selected pin is never under one.
+      .sort((a, b) => Number(a.members.length === 1) - Number(b.members.length === 1));
     // Reserve what is really drawn. A larger box would push away the marker's own name.
     for (const { anchor: a, members } of groups) {
+      const half = members.length > 1 ? 0 : textHalf(ctx, a.marker);
+      if (half) { a.half = half; boxes.push([a.x - half, a.y - 14, a.x + half, a.y + 14]); continue; }
       const r = members.length > 1 || order.has(a.id) || a.marker.icon ? 13 : 7;
       boxes.push([a.x - r, a.y - r, a.x + r, a.y + r]);
     }
@@ -232,6 +244,15 @@ export function atlasOverview(scene: () => Scene): OverviewRenderer {
         ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = p.pinCity; ctx.fill(); ctx.strokeStyle = p.pinStroke; ctx.lineWidth = 2; ctx.stroke();
         ctx.fillStyle = inkOn(p.pinCity); ctx.font = '700 12px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(String(members.length), x, y + .5);
+        continue;
+      }
+      const half = textHalf(ctx, marker);
+      if (half) {
+        const fill = active && !marker.color ? p.pinSelected : marker.color ?? spec.accent ?? p.pinCity, k = active ? 2 : 0;
+        ctx.save(); ctx.shadowColor = 'rgba(8,20,30,.35)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
+        ctx.beginPath(); ctx.roundRect(x - half - k, y - 14 - k, 2 * (half + k), 28 + 2 * k, 14 + k); ctx.fillStyle = fill; ctx.fill(); ctx.restore();
+        ctx.strokeStyle = active ? p.pinSelected : p.pinStroke; ctx.lineWidth = active ? 3 : 2; ctx.stroke();
+        ctx.fillStyle = inkOn(fill); ctx.font = TEXT_FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(marker.text!, x, y + .5);
         continue;
       }
       const number = order.get(marker.id), big = number !== undefined || !!marker.icon;
@@ -328,27 +349,28 @@ export function atlasOverview(scene: () => Scene): OverviewRenderer {
     }
   }
 
-  function heatmap(ctx: CanvasRenderingContext2D, points: Placed[], width: number, height: number) {
-    if (!heat) {
+  function heatmap(ctx: CanvasRenderingContext2D, points: Placed[], width: number, height: number, colors: string[]) {
+    if (heat?.colors !== colors.join()) {
       const strip = document.createElement('canvas'); strip.width = 256; strip.height = 1;
       const c = strip.getContext('2d')!, g = c.createLinearGradient(0, 0, 256, 0);
-      HEAT.forEach((color, i) => g.addColorStop(i / (HEAT.length - 1), color));
+      colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
       c.fillStyle = g; c.fillRect(0, 0, 256, 1);
-      heat = { canvas: document.createElement('canvas'), lut: c.getImageData(0, 0, 256, 1).data };
+      heat = { colors: colors.join(), canvas: document.createElement('canvas'), lut: c.getImageData(0, 0, 256, 1).data };
     }
     // Half resolution is enough for a blurred field.
-    const { canvas, lut } = heat, w = Math.ceil(width / 2), h = Math.ceil(height / 2), r = Math.max(20, Math.min(46, width / 22));
+    const { canvas, lut } = heat!, w = Math.ceil(width / 2), h = Math.ceil(height / 2), r = Math.max(20, Math.min(46, width / 22));
     canvas.width = w; canvas.height = h;
     const c = canvas.getContext('2d', { willReadFrequently: true })!;
     // Scale by the busiest cell so 20 and 2,000 points both show their structure.
-    const cells = new Map<string, number>();
-    for (const { x, y } of points) { const k = Math.floor(x / 2 / r) + ':' + Math.floor(y / 2 / r); cells.set(k, (cells.get(k) ?? 0) + 1); }
-    const strength = Math.max(.02, Math.min(.55, 1.1 / Math.max(...cells.values())));
-    for (const { x, y } of points) {
+    const weigh = heatWeights(points.map(q => q.marker)), cells = new Map<string, number>();
+    points.forEach(({ x, y }, i) => { const k = Math.floor(x / 2 / r) + ':' + Math.floor(y / 2 / r); cells.set(k, (cells.get(k) ?? 0) + weigh[i]); });
+    const strength = Math.max(.02, Math.min(.55, 1.1 / Math.max(.001, ...cells.values())));
+    points.forEach(({ x, y }, i) => {
+      if (!weigh[i]) return;
       const g = c.createRadialGradient(x / 2, y / 2, 0, x / 2, y / 2, r);
-      g.addColorStop(0, `rgba(0,0,0,${strength})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+      g.addColorStop(0, `rgba(0,0,0,${strength * weigh[i]})`); g.addColorStop(1, 'rgba(0,0,0,0)');
       c.fillStyle = g; c.fillRect(x / 2 - r, y / 2 - r, r * 2, r * 2);
-    }
+    });
     const image = c.getImageData(0, 0, w, h), d = image.data;
     for (let i = 3; i < d.length; i += 4) {
       const a = d[i];
@@ -365,7 +387,8 @@ export function atlasOverview(scene: () => Scene): OverviewRenderer {
     hit(x, y, f): Target | undefined {
       let best: Target | undefined, near = 22;
       for (const { anchor: a, members } of groups) {
-        const d = Math.hypot(a.x - x, a.y - y);
+        // A wide pin is hit anywhere on its text.
+        const d = Math.hypot(Math.max(0, Math.abs(a.x - x) - (members.length > 1 ? 0 : Math.max(0, (a.half ?? 0) - 14))), a.y - y);
         if (d >= near) continue;
         near = d;
         const [lng, lat] = a.marker.coordinates;

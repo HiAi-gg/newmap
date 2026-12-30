@@ -12,7 +12,10 @@ export interface MapPalette {
   routeLine: string; routeGlow: string;
   buildingBase: string; buildingAccent: string; park: string; roadMain: string; roadMinor: string;
   labelText: string; labelHalo: string;
+  /** Heat map colors from few to many. */
+  heat?: string[];
 }
+export const HEAT = ['#2c7fb8', '#41b6c4', '#c7e9b4', '#fed976', '#fd8d3c', '#e31a1c'];
 
 export const LIGHT: MapPalette = {
   mode: 'light', spaceTop: '#eef3f5', spaceBottom: '#dfe8ec',

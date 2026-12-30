@@ -1,3 +1,4 @@
+import { parseData, toGeoJSON } from '../layers';
 import { captionSides } from './labels';
 import { expect, test } from 'bun:test';
 import { geoDistance } from 'd3-geo';
@@ -5,7 +6,7 @@ import { passportProjection, unprojectPassport } from '../engine/personal';
 import type { Point } from '../layers';
 import { compose, decode, draft, packLink, unpackLink, validate, type MapSpec } from '../spec';
 import { coarseAtlas, pieceAt, readAtlas } from './atlas';
-import { clusterPins, screenClusters } from './cluster';
+import { clusterPins, heatWeights, screenClusters } from './cluster';
 import { fitView } from './create';
 import { atlasOverview, routePath, routesOf, visibleMarkers } from './overview';
 import { contrast, DARK, inkOn, LIGHT } from './palette';
@@ -244,4 +245,19 @@ test('a route keeps a built-in or own travel icon and refuses anything else', ()
   for (const icon of ['bus', 'train', 'ship']) expect(validate(with_(icon)).routes![0].icon).toBeUndefined();
   expect(validate(with_()).routes![0]).not.toHaveProperty('icon');
   for (const icon of ['rocket', 'toString', 'https://example.org/a.png', 'data:image/svg+xml;base64,PHN2Zz4=', 'data:image/png;base64,' + 'A'.repeat(20000), own + '"><script>']) expect(() => validate(with_(icon))).toThrow('icon');
+});
+
+test('pins carry text and weight, and wrong values are refused', () => {
+  const base = { version: 1, clusterFrom: 8, markers: [{ id: 'a', label: 'Flat', coordinates: [-9.1, 38.7], text: ' €450K ', weight: 5200 }] };
+  const spec = validate(base);
+  expect(spec.markers[0]).toMatchObject({ text: '€450K', weight: 5200 }); expect(spec.clusterFrom).toBe(8);
+  for (const bad of [{ text: 'x'.repeat(17) }, { weight: -1 }, { weight: Number.NaN }])
+    expect(() => validate({ ...base, markers: [{ ...base.markers[0], ...bad }] })).toThrow();
+  for (const clusterFrom of [1, 2.5, 1001]) expect(() => validate({ ...base, clusterFrom })).toThrow();
+  expect(parseData('name,lat,lon,text,weight\nA,38,-9,€1M,3\nB,39,-9,a long sentence about it,\n').markers.map(m => [m.text, m.weight])).toEqual([['€1M', 3], [undefined, undefined]]);
+  expect(parseData(JSON.stringify(toGeoJSON(spec))).markers[0]).toMatchObject({ text: '€450K', weight: 5200 });
+});
+test('heat is relative to the hottest place', () => {
+  expect(heatWeights([{ weight: 10 }, { weight: 5 }, {}])).toEqual([1, .5, 0]);
+  expect(heatWeights([{}, {}])).toEqual([1, 1]);
 });

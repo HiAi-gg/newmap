@@ -34,6 +34,9 @@ That page makes no network requests beyond its own files. Everything else is opt
 | `confirmStreets` | Ask the reader before the first tile request |
 | `globe` | Your WebGL globe instead of the built-in Canvas globe |
 | `theme`, `palette` | Light, dark or automatic colors, or your own |
+| `keepStreets`, `pitch: 0` | Stay on a flat street map, also when someone zooms out |
+| `onBounds` | The area in view as `[west, south, east, north]` after each move |
+| `controls` | `false`, or only some buttons, such as `['zoom', 'fit']` |
 | `editable`, `onMoveMarker`, `onPoint`, `onSelect` | Build an editor |
 
 Equal Earth keeps the relative area of every country, so use it to compare
@@ -42,11 +45,27 @@ the poles. `map.setProjection('equalEarth' | 'mercator' | 'globe')` switches at
 any time. Street maps always use Mercator tiles.
 
 The returned object has update, select, focus, fit, getView, setView,
-setProjection, setTheme, streets, world, play, pause, seek, reset, image and
+setProjection, setTheme, getBounds, streets, world, play, pause, seek, reset, image and
 destroy. Road routing is explicit: `await osrm().route(points, 'walk')` returns
 a path, distance, time and required credit to save in the route. The public
 routing servers allow light use of one request per second. Pass your own
 servers for more. See [examples/unified.html](../examples/unified.html).
+
+### Listings, prices and search by area
+
+```js
+const map = createMap(host, {
+  document: {
+    version: 1, basemap: 'streets', clusterFrom: 8,
+    markers: homes.map(h => ({ id: h.id, label: h.title, coordinates: [h.lng, h.lat], text: '€450K', weight: h.pricePerSquareMeter }))
+  },
+  streets: openFreeMap(maplibreFrom('./vendor')), keepStreets: true, pitch: 0,
+  onSelect: id => highlight(id),
+  onBounds: area => { if (area) searchButton.onclick = () => search(area) }
+})
+```
+
+`text` is drawn inside the pin, up to 16 characters. `clusterFrom` merges crowded places once more than that many are in view. Change the document to `style: 'heat'` with `map.update` for a heat map: `weight` sets the strength of each place, the largest value is the hottest, and pins with text stay on top. West is larger than east when the area crosses the date line. If street tiles do not load, the same pins, heat and area work on the overview.
 
 ### What moves along a route
 
@@ -116,6 +135,22 @@ first render with `{select, destroy}`, cancel work on abort and reject on
 failure. Set `provider.attribution` to the required credit. A failed or slow
 provider falls back to the overview after eight seconds. `map.world()`
 returns immediately and preserves the selected stop. No tile server is enabled by default.
+
+### Your own MapLibre from npm
+
+`openFreeMap(load)` accepts any function that returns MapLibre GL JS 5 or 6. Version 6 keeps its worker in a separate file, and a bundler has to be told about it. With Vite:
+
+```js
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
+const load = async () => {
+  const maplibre = await import('maplibre-gl')
+  maplibre.setWorkerUrl(workerUrl)
+  return maplibre
+}
+const streets = openFreeMap(load)
+```
+
+Set `worker: { format: 'es' }` in the Vite config. Without the worker the street map never finishes loading and NewMap returns to its overview.
 
 ## Projection engine
 

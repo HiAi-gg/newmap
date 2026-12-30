@@ -49,6 +49,8 @@ export interface ControllerOptions {
   maxHandoverZoom?: number;
   /** Zoom and pitch when a person opens streets explicitly. */
   streetZoom?: number; streetPitch?: number;
+  /** False keeps the street map open however far someone zooms out. */
+  streetExit?: boolean;
   interactive?: boolean;
   /** 'anchor' keeps the grabbed place under the pointer. 'spin' rotates by a fixed angle per pixel. */
   drag?: 'anchor' | 'spin';
@@ -165,7 +167,7 @@ export function createMapController(host: HTMLElement, options: ControllerOption
             if (!live() || !state.streetReady) return;
             state.view = { ...state.view, rotLng: lng, rotLat: lat };
             emit();
-            if (zoom < start.exit) exitStreets();
+            if (options.streetExit !== false && zoom < start.exit) exitStreets();
           },
           onError: () => { if (live()) failStreets(); },
         }).then(handle => {

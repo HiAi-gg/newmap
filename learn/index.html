@@ -89,7 +89,7 @@ bun start</pre>
 <div class="scroll"><table><thead><tr><th>Field</th><th>What it does</th></tr></thead><tbody>
 <tr><td><code>version</code></td><td>Always <code>1</code>. Documents from NewMap 1.0 still open.</td></tr>
 <tr><td><code>title</code>, <code>description</code></td><td>Caption for shared and embedded maps</td></tr>
-<tr><td><code>markers</code></td><td>Up to 1,000 places: <code>id</code>, <code>label</code>, <code>coordinates</code>, and optional <code>description</code>, <code>date</code>, <code>url</code>, <code>icon</code>, <code>color</code>, <code>layer</code></td></tr>
+<tr><td><code>markers</code></td><td>Up to 1,000 places: <code>id</code>, <code>label</code>, <code>coordinates</code>, and optional <code>description</code>, <code>date</code>, <code>url</code>, <code>icon</code>, <code>color</code>, <code>layer</code>, <code>text</code> inside the pin such as a price, <code>weight</code> on a heat map</td></tr>
 <tr><td><code>routes</code></td><td><code>id</code>, <code>mode</code> (<code>flight</code>, <code>line</code>, <code>walk</code>, <code>bike</code>, <code>drive</code>), <code>stops</code>, and an optional saved road <code>path</code></td></tr>
 <tr><td><code>layers</code></td><td>Named groups that readers can hide</td></tr>
 <tr><td><code>values</code></td><td>Numbers by country</td></tr>
@@ -97,6 +97,7 @@ bun start</pre>
 <tr><td><code>view</code></td><td><code>projection</code>, <code>center</code> and <code>zoom</code> on opening</td></tr>
 <tr><td><code>style</code>, <code>accent</code></td><td><code>light</code>, <code>night</code> or <code>heat</code>, and the main color as <code>#0b5c74</code></td></tr>
 <tr><td><code>labels</code>, <code>cluster</code></td><td>Set to <code>false</code> to hide names or keep every pin separate</td></tr>
+<tr><td><code>clusterFrom</code></td><td>Merge crowded pins once more than this many are in view</td></tr>
 </tbody></table></div>
 <p>Prefer to draw? <a href="./">Open Studio</a>, make the map and choose Integrate to copy its code.</p></section>
 </main>

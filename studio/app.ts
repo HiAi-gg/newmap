@@ -314,7 +314,7 @@ function journey() {
 }
 function cardBody(m: Marker): Node[] {
   const spec = store.get(), set = (patch: Partial<Marker>, group?: string) => commit(edit.editMarker(store.get(), m.id, patch), group && group + m.id);
-  const line = (label: string, key: 'label' | 'date' | 'url', extra: Record<string, unknown> = {}) => h('label', { class: 'field' }, label, h('input', { value: m[key] ?? '', ...extra,
+  const line = (label: string, key: 'label' | 'date' | 'url' | 'text', extra: Record<string, unknown> = {}) => h('label', { class: 'field' }, label, h('input', { value: m[key] ?? '', ...extra,
     oninput: (e: Event) => { const v = (e.target as HTMLInputElement).value; if (key !== 'url' && (v.trim() || key !== 'label')) set({ [key]: v }, key); },
     onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value.trim(); if (key !== 'url') return; if (v && !/^https:\/\/[^\s@]+\.[^\s@]+$/.test(v)) { toast('Links start with https://'); return; } set({ url: v || undefined }); },
     onblur: () => store.seal() }));
@@ -327,6 +327,7 @@ function cardBody(m: Marker): Node[] {
       line('Date or time', 'date', { maxlength: 40, placeholder: 'Day 1' }),
       h('div', { class: 'field' }, 'Color', swatches(m.color, color => set({ color }))),
       h('div', { class: 'field' }, 'Icon', h('div', { class: 'icons' }, h('button', { type: 'button', 'aria-label': 'No icon', title: 'No icon', 'aria-pressed': String(!m.icon), onclick: () => set({ icon: undefined }) }, icon('close')), ...(Object.keys(ICONS) as IconName[]).map(name => h('button', { type: 'button', 'aria-label': name, title: name, 'aria-pressed': String(m.icon === name), onclick: () => set({ icon: name }) }, icon(name))))),
+      line('Text on the pin', 'text', { maxlength: 16, placeholder: '€450K' }),
       line('Link', 'url', { type: 'url', placeholder: 'https://', maxlength: 500 }),
       !!spec.layers?.length && h('label', { class: 'field' }, 'Layer', h('select', { onchange: (e: Event) => set({ layer: (e.target as HTMLSelectElement).value || undefined }) }, h('option', { value: '' }, 'None'), ...spec.layers.map(l => { const o = h('option', { value: l.id }, l.name); o.selected = l.id === m.layer; return o; }))),
       route && h('label', { class: 'row' }, h('input', { type: 'checkbox', checked: route.stops.includes(m.id), style: 'width:20px;height:20px', onchange: () => commit(edit.toggleStop(store.get(), m.id, route.id)) }), 'Stop on the route'),

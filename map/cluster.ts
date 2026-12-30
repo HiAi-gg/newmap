@@ -54,3 +54,9 @@ export function screenClusters<T extends { id: string; x: number; y: number }>(p
   }
   return out;
 }
+
+/** Heat of each place from 0 to 1. Without weights every place counts the same. */
+export function heatWeights(list: { weight?: number }[]) {
+  const top = Math.max(0, ...list.map(m => m.weight ?? 0));
+  return list.map(m => top ? (m.weight ?? 0) / top : 1);
+}
