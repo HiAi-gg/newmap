@@ -5,6 +5,6 @@
   "description": "Search cities and compose interactive map links and embeds without storing maps on a server.",
   "repository": {"url":"https://github.com/HiAi-gg/newmap","source":"github"},
   "websiteUrl": "https://newmap.online/",
-  "version": "0.1.0-alpha.2",
+  "version": "1.0.0",
   "remotes": [{"type":"streamable-http","url":"https://newmap.online/map-api/mcp"}]
 }

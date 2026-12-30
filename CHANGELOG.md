@@ -1,5 +1,9 @@
 # NewMap releases
 
+## 1.0.0
+
+First stable SDK and portable viewer. The optional writer preserves existing v1 UUIDs. The MCP schema now advertises flight, style and region values. See COMPATIBILITY.md for the hosted and standalone interfaces.
+
 ## 1.0.0-rc.2
 
 Optional PostgreSQL map store and transactional UUID-preserving import. The default viewer remains stateless.

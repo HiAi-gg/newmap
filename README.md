@@ -1,6 +1,6 @@
 # NewMap by HiAi
 
-Create a map from coordinates, CSV or GeoJSON, then share a link or embed it. NewMap runs locally without a login, API key, database or analytics. This is an early preview.
+Create a map from coordinates, CSV or GeoJSON, then share a link or embed it. NewMap runs locally without a login, API key, database or analytics. See [the 1.x compatibility contract](COMPATIBILITY.md).
 
 ## Run locally
 
@@ -14,7 +14,7 @@ bun run build
 bun start
 ```
 
-Open [the viewer](http://127.0.0.1:48591/) or open dist/index.html directly. The small index.html searches three example cities when opened as a file. Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.2/offline.html) for the full offline index. Both offline.html and the local server search 237,395 GeoNames settlements, with prefix matching, an optional country filter and a limited alias list. City coverage and search languages are incomplete. No live geocoder is required.
+Open [the viewer](http://127.0.0.1:48591/) or open dist/index.html directly. The small index.html searches three example cities when opened as a file. Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0/offline.html) for the full offline index. Both offline.html and the local server search 237,395 GeoNames settlements, with prefix matching, an optional country filter and a limited alias list. City coverage and search languages are incomplete. No live geocoder is required.
 
 ## Embed via JavaScript
 
@@ -43,7 +43,7 @@ curl -H 'Content-Type: application/json' http://127.0.0.1:48591/v2/compose \
   -d '{"version":1,"markers":[{"id":"pt","label":"Porto","coordinates":[-8.61,41.15]}]}'
 ```
 
-For JSON-RPC over HTTP, POST initialize, notifications/initialized, tools/list and tools/call to /mcp. The preview implements search_places and compose_map. Use the same arguments as the corresponding HTTP requests. Check interoperability with your client before use. The loopback server is intended for local development.
+For JSON-RPC over HTTP, POST initialize, notifications/initialized, tools/list and tools/call to /mcp. The local service implements search_places and compose_map. Use the same arguments as the corresponding HTTP requests. Check interoperability with your client before use. The loopback server is intended for local development.
 
 ## Sharing and privacy
 
@@ -84,7 +84,7 @@ returns immediately and preserves the selected stop. No tile server is enabled b
 
 ## Try an example
 
-Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.2/offline.html)
+Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0/offline.html)
 and one file from [examples](examples). Open the viewer, choose the file and
 check the numbered stops, shaded areas or route. Export JSON to keep your edits.
 
@@ -103,8 +103,8 @@ Only include public data. A public integration URL is optional.
 
 ## Local place indexes
 
-Download [airports.json](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.2/airports.json)
-or [regions.json](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.2/regions.json).
+Download [airports.json](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0/airports.json)
+or [regions.json](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0/regions.json).
 Choose Local search pack in the viewer. Try HND, Португалия or Bavaria in the
 corresponding pack. Clear the pack to restore city search. Enter longitude,
 latitude directly for a pin. No file is uploaded. Region points represent
@@ -122,8 +122,8 @@ python3 region_pack.py ne_10m_admin_0_countries.zip ne_10m_admin_1_states_provin
 
 ## Projection engine
 
-Download [demo.html](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.2/demo.html)
-and [engine.mjs](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.2/engine.mjs)
+Download [demo.html](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0/demo.html)
+and [engine.mjs](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0/engine.mjs)
 to one folder. Serve it over local HTTP and open demo.html. Both maps have
 independent state. Restart one to release its event handlers and animation.
 The default background is bundled. No tile server or telemetry is required.
@@ -142,7 +142,7 @@ network or analytics client. Keep permissions, user sessions, data loading
 and revocation in your host application. Clear the canvas on session changes.
 Never place personal data in viewer links. See engine/personal.ts for input types.
 
-## 1.0 release candidate
+## NewMap 1.0
 
 Use the viewer's examples to try events, an itinerary or a Portugal region
 table. Use ISO subdivision codes in the code,value CSV (examples/portugal.csv).
@@ -155,7 +155,7 @@ Run NEWMAP_PUBLIC_EXPORTS=examples/legacy.json bun server.ts and open
 [the sample](http://127.0.0.1:48591/embed?map=11111111-1111-4111-8111-111111111111).
 Replace the sample with a JSON array of explicitly public exports. Every included
 record is public through GET /v1/maps/:uuid. Remove it and restart to withdraw it.
-There is no write API or account migration here. Never include private passports.
+This read-only archive is separate from the optional PostgreSQL writer. Never include private passports.
 Keep the previous service available for writes and unverified links during rollout.
 
 ### SDK and verification
@@ -163,7 +163,7 @@ Keep the previous service available for writes and unverified links during rollo
 Install the release archive with bun add ./newmap-sdk.tgz. Import
 @hiai-gg/newmap, @hiai-gg/newmap/engine or @hiai-gg/newmap/personal.
 The personal renderer works in memory. The host owns authentication, sharing,
-revocation and storage. Treat the RC API as provisional until pilot acceptance.
+revocation and storage.
 
 Run bun install --frozen-lockfile, bun run check, bun test, bun run build
 and python3 -B -m unittest test_atlas before submitting changes.

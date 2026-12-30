@@ -21,7 +21,10 @@ const tools = [
     inputSchema: {
       type: "object",
       properties: {
-        version: { const: 1 },
+        version: { type: "integer", const: 1 },
+        flight: { type: "boolean" },
+        style: { type: "string", enum: ["light", "night", "heat"] },
+        values: { type: "object", additionalProperties: { type: "number" } },
         markers: {
           type: "array",
           items: {
