@@ -26,10 +26,6 @@
     "./personal": {
       "types": "./dist/engine/personal.d.ts",
       "import": "./dist/personal.mjs"
-    },
-    "./native": {
-      "types": "./dist/native.d.ts",
-      "import": "./dist/native.mjs"
     }
   },
   "scripts": {
