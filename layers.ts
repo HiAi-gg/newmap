@@ -51,7 +51,19 @@ export function itinerary(
 export function parseData(text: string): MapSpec {
   if (text.length > 2000000) throw Error("File too large");
   if (!text.trimStart().startsWith("{")) {
-    const markers = csvParse(text).map((r, i) => {
+    const rows = csvParse(text);
+    if (new Set(rows.columns).size !== rows.columns.length) throw Error("Duplicate CSV column");
+    if (rows.columns.includes("code") && rows.columns.includes("value")) {
+      const values:Record<string,number> = {};
+      for (const [i,row] of rows.entries()) {
+        const code = row.code.trim().toUpperCase();
+        if (!/^(?:[0-9]{3}|PT-[0-9]{2})$/.test(code) || Object.hasOwn(values,code)
+          || !row.value.trim() || !Number.isFinite(Number(row.value))) throw Error("Invalid area at row "+(i+2));
+        values[code]=Number(row.value);
+      }
+      return validate({version:1,markers:[],values});
+    }
+    const markers = rows.map((r, i) => {
       if (!r.lon?.trim() || !r.lat?.trim())
         throw Error("Missing coordinates at row " + (i + 2));
       try {

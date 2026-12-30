@@ -1,6 +1,7 @@
 import { geoEquirectangular, geoPath } from "d3";
 import { feature } from "topojson-client";
 import type { Topology, GeometryCollection } from "topojson-specification";
+import portugal from "./data/portugal.json";
 import world from "./data/countries-110m.json";
 import { validate, type MapSpec } from "./spec";
 export * from "./spec";
@@ -53,13 +54,18 @@ export function mount(
       accent = spec.accent ?? (dark ? "#39d8b6" : "#065564");
     ctx.fillStyle = dark ? "#0c1827" : "#e2f1f8";
     ctx.fillRect(0, 0, w, h);
+    const areaIds=Object.keys(spec.values??{});
+    const districts=areaIds.some(k=>k.startsWith("PT-"));
+    const islands=areaIds.includes("PT-20") || areaIds.includes("PT-30");
+    const regions=districts ? Object.entries(portugal).filter(([id])=>islands || +id.slice(3)<20) : [];
     const coords = [
+      ...regions.flatMap(([,area])=>area.rings.flat()) as [number,number][],
       ...spec.markers.map((m) => m.coordinates),
       ...(spec.lines ?? []).flat(),
       ...(spec.polygons ?? []).flat(2),
     ];
     const projection = fitMarkers(
-      spec.values || !coords.length
+      (areaIds.length && !districts) || !coords.length
         ? [
             [-180, -90],
             [180, 90],
@@ -87,10 +93,11 @@ export function mount(
       ctx.stroke();
     }
     const path = geoPath(projection, ctx);
-    const vals = Object.values(spec.values ?? {}),
+    const known = new Set(districts ? Object.keys(portugal) : land.features.map((f) => String(f.id)));
+    const vals = areaIds.filter(id=>known.has(id)).map(id=>spec.values![id]),
       min = Math.min(...vals),
       max = Math.max(...vals);
-    const known = new Set(land.features.map((f) => String(f.id)));
+
     for (const f of local ? [] : land.features) {
       ctx.beginPath();
       path(f);
@@ -108,6 +115,21 @@ export function mount(
       ctx.lineWidth = 0.75;
       ctx.stroke();
     }
+    for(const [code,region] of regions) {
+      ctx.beginPath();
+      for(const ring of region.rings) {
+        ring.forEach((point,i)=>{
+          const [x,y]=projection(point as [number,number])!;
+          if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+        });
+        ctx.closePath();
+      }
+      const value=spec.values?.[code];
+      ctx.fillStyle=value===undefined?'#ccd4d3':'hsl(174 58% '+(80-52*(value-min)/(max-min||1))+'%)';
+      ctx.fill("evenodd");
+      ctx.strokeStyle=dark?'#112936':'#fff';
+      ctx.stroke();
+    }
     const missing = Object.keys(spec.values ?? {}).filter(
       (id) => !known.has(id),
     );
@@ -118,6 +140,8 @@ export function mount(
         max +
         (missing.length ? " · Unknown: " + missing.join(", ") : "")
       : "";
+    if (!vals.length && missing.length) legend.textContent="Unknown: "+missing.join(", ");
+    if (districts) legend.textContent+=" · "+regions.map(([id,r])=>r.name+" "+(spec.values?.[id]??"—")).join(" · ");
     if (local) legend.textContent = "Local overview · schematic";
     for (const rings of spec.polygons ?? []) {
       ctx.beginPath();
@@ -251,12 +275,22 @@ export function fitMarkers(coords: [number, number][], w: number, h: number) {
   };
   const x = bounds(0),
     y = bounds(1);
+  // For a route across the date line, put the seam on the opposite side.
+  const shift = coords.map(([lon])=>lon<0?lon+360:lon);
+  const wrapped = Math.max(...shift)-Math.min(...shift);
+  let yaw = 0;
+  if (wrapped < x.range && x.range < 360) {
+    yaw = -(Math.min(...shift)+wrapped/2);
+    x.center = 0;
+    x.range = wrapped;
+  }
   const scale = Math.min(
     x.range === 0 && y.range === 0 ? 4000 : 5000000,
     ((w - 72) * 180) / Math.PI / x.range,
     ((h - 72) * 180) / Math.PI / y.range,
   );
   return geoEquirectangular()
+    .rotate([yaw,0])
     .scale(scale)
     .center([x.center, y.center])
     .translate([w / 2, h / 2]);

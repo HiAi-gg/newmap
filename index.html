@@ -10,10 +10,16 @@
 .embed #map:after{content:"NewMap · HiAi";position:absolute;top:8px;right:10px;padding:3px 8px;border-radius:4px;background:#fffd;font-size:12px;pointer-events:none}
 #map button[aria-pressed=true]{background:#075564;color:white}
 @media(max-width:480px){form{width:100%}#q{width:1px;flex:1}ol{gap:6px;padding:0 8px}li{gap:3px}li button{padding:6px 8px}}
+#integrations{padding-top:0}pre{max-height:18rem;overflow:auto;background:#e6efeb;padding:16px;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere}
+:focus-visible{outline:3px solid #ba4b12;outline-offset:3px}
+#results button{overflow-wrap:anywhere}#map li button{overflow-wrap:anywhere}#map li{max-width:100%}
+@media(max-width:480px){nav{gap:8px}#integrations{gap:8px}#integrations button{font-size:14px}section label{min-width:0}}
 </style>
-<header><h1>NewMap <small>by HiAi</small></h1><form id="find"><input id="q" aria-label="Place" required placeholder="City or lon, lat"><button>Add stop</button></form><nav><button id="reset">Demo</button><a id="save" download="map.json">JSON</a><a id="link" hidden>Link</a><button id="embed" hidden>Embed</button></nav></header>
-<section id="results"></section><main id="map"></main>
+<header><h1>NewMap <small>by HiAi</small></h1><form id="find"><input id="q" aria-label="Place" required placeholder="City or lon, lat"><button>Add stop</button></form><nav><select id="example" aria-label="Example map"><option value="">Examples</option><option value="flight">Iberia flight</option><option value="day">Lisbon day trip</option><option value="events">Event heatmap</option><option value="regions">Portugal by district</option><option value="countries">Country comparison</option></select><a id="save" download="map.json">JSON</a><a id="link" hidden>Link</a><button id="embed" hidden>Embed</button></nav></header>
+<section id="results" aria-live="polite"></section><main id="map"></main>
 <section id="controls"><select id="style" aria-label="Style"><option>light</option><option>night</option><option>heat</option></select><button id="play">Play flight</button><button id="pause">Pause</button><span id="status" role="status"></span></section>
+<section id="integrations"><button id="sdk">SDK example</button><button id="mcp">Connect MCP</button><a href="https://github.com/HiAi-gg/newmap/releases/tag/v1.0.0-rc.1">Download</a></section>
+<details id="code" hidden><summary id="code-title">Integration</summary><pre><code id="snippet"></code></pre></details>
 <section><label>Open JSON, GeoJSON or CSV <input id="file" type="file" accept=".json,.csv,.geojson"></label></section>
 <details><summary>Local search pack</summary><label>Choose a place index (JSON) <input id="pack" type="file" accept=".json"></label><p>Search this pack locally instead of cities. Clear it to return to city search. For a pin enter longitude, latitude.</p><button id="clear-pack">Clear pack</button></details>
 <details><summary>Integrate a map</summary><p>Open your file locally. Small maps fit in a public link. Everyone with the link can read the data. Use local files for private maps. The offline demo searches Lisbon, Porto and Madrid. The server searches GeoNames.</p><p>Use GET /v2/places?q=Porto and POST /v2/compose, or call search_places and compose_map via /mcp. Send JSON with version 1 and markers containing id, label and coordinates in longitude, latitude order.</p></details>

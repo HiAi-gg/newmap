@@ -6,3 +6,5 @@ export * from './engine/camera';
 export * from './engine/personal';
 export * from './engine/distortion';
 export * from './engine/overlays';
+export * from './engine/compat';
+export * from './engine/query';

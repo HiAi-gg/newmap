@@ -1,3 +1,7 @@
+import events from "./examples/events.json";
+import day from "./examples/day.json";
+import countries from "./examples/areas.json";
+import regionTable from "./examples/portugal.csv" with { type: "text" };
 import {
   mount,
   catalog,
@@ -25,6 +29,10 @@ let current = demo,
 function show(data: unknown) {
   get("results").replaceChildren();
   const spec = validate(data);
+  ++epoch;
+  ++queryId;
+  get("code").hidden=true;
+  get("snippet").textContent="";
   current = spec;
   if (app) app.update(spec);
   else
@@ -106,9 +114,10 @@ get("file").onchange = async () => {
   const file = get<HTMLInputElement>("file").files?.[0];
   if (!file) return;
   try {
-    ++epoch;
+    const seq=++epoch;
     if (file.size > 2000000) throw Error();
-    show(parseData(await file.text()));
+    const text=await file.text();
+    if(epoch===seq) show(parseData(text));
   } catch {
     get("status").textContent =
       "Invalid data. Use NewMap JSON, GeoJSON or CSV with lon,lat,label.";
@@ -121,10 +130,27 @@ get("embed").onclick = () =>
   );
 get("play").onclick = () => app?.play();
 get("pause").onclick = () => app?.pause();
-get("reset").onclick = () => {
-  ++epoch;
-  show(demo);
+const example = get<HTMLSelectElement>("example");
+example.onchange = () => {
+  const demos:Record<string,unknown> = {flight:demo,events,day,countries,regions:parseData(regionTable)};
+  if (Object.hasOwn(demos,example.value)) show(demos[example.value]);
+  example.value="";
 };
+function snippet(title:string, text:string) {
+  const details=get<HTMLDetailsElement>("code");
+  get("code-title").textContent=title;
+  get("snippet").textContent=text;
+  details.hidden=false;
+  details.open=true;
+  get("code-title").focus();
+}
+get("sdk").onclick=()=>snippet("Use the current map with newmap.mjs",
+  'import { mount } from "./newmap.mjs"\nconst map = mount(document.querySelector("#map"), '+
+  JSON.stringify(current,null,2).replaceAll("<","\\u003c")+')');
+get("mcp").onclick=()=>snippet("Connect a Streamable HTTP client",
+  (location.protocol==="file:" ? "Start bun server.ts and use http://127.0.0.1:48591/mcp" : location.origin + (location.pathname === "/studio.html" ? "/map-api/mcp" : "/mcp"))+
+  '\n\nCall search_cities, then compose_map. Only send public data.\n'+
+  JSON.stringify({name:"compose_map",arguments:demo},null,2));
 const bundled = document.getElementById("offline-cities");
 const localSearch = bundled ? catalog(JSON.parse(bundled.textContent!)) : undefined;
 let queryId = 0;

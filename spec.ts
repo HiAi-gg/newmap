@@ -92,10 +92,12 @@ export function validate(data: unknown): MapSpec {
       Array.isArray(s.values) ||
       typeof s.values !== "object" ||
       Object.entries(s.values).some(
-        ([k, v]) => !/^\d{3}$/.test(k) || !Number.isFinite(v),
+        ([k, v]) => !/^(?:\d{3}|PT-\d{2})$/.test(k) || !Number.isFinite(v),
       )
     )
       throw Error("country values");
+    const codes=Object.keys(s.values);
+    if (codes.some(k=>k.startsWith('PT-')) && codes.some(k=>!k.startsWith('PT-'))) throw Error('Mixed area levels');
     out.values = { ...s.values };
   }
   if (s.flight === true) out.flight = true;

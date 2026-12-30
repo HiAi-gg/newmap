@@ -245,7 +245,7 @@ export function isChrome(v: unknown): v is ChromeMode {
 
 export function parseThemeQuery(theme: string | null): ThemeKey {
   if (theme === 'paper') return 'unBlue';
-  if (theme && theme in MAP_THEMES) return theme as ThemeKey;
+  if (theme && Object.hasOwn(MAP_THEMES, theme)) return theme as ThemeKey;
   return defaultTheme;
 }
 

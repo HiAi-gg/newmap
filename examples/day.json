@@ -1,0 +1,5 @@
+{"version":1,"style":"night","markers":[
+{"id":"square","label":"Praça do Comércio","coordinates":[-9.1365,38.7075]},
+{"id":"castle","label":"Castelo de São Jorge","coordinates":[-9.1335,38.7139]},
+{"id":"station","label":"Cais do Sodré","coordinates":[-9.1442,38.706]}],
+"lines":[[[-9.1365,38.7075],[-9.1335,38.7139],[-9.1442,38.706]]]}

@@ -623,3 +623,9 @@ https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_admin_0_countries.zip
 SHA256 ce1ac7036499a0edd641fbc093cd209a98f96a49d2eca8480aaacad35138a7f6
 https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_admin_1_states_provinces.zip
 SHA256 efc59726337323058f9446210adc96673179cd344e053666ee3d28cb58ba2b05
+
+data/portugal.json and data/physical-110m.json: Natural Earth, public domain.
+https://www.naturalearthdata.com/about/terms-of-use/
+Portugal subdivisions extracted by portugal.py from Admin 1 (10m).
+Physical features converted to JSON from the NewMap 110m layer.
+Verify from the project root using sha256sum -c data/OVERLAYS.sha256.

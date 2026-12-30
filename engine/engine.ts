@@ -1,3 +1,4 @@
+import physicalAtlas from '../data/physical-110m.json';
 import * as d3 from 'd3';
 import { feature } from 'topojson-client';
 import {
@@ -97,7 +98,7 @@ export function createMapEngine(
   let projection = buildProjection(state.projection, width, height, state.tier);
   let path = d3.geoPath(projection);
   let world: WorldCollection | null = null;
-  let physical: WorldCollection | null = null;
+  let physical: WorldCollection | null = physicalUrl ? null : physicalAtlas as unknown as WorldCollection;
   let spinArmed = false;
   let rotationTimer: Timer | null = null;
   let lastX = 0;

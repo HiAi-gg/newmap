@@ -14,7 +14,7 @@ bun run build
 bun start
 ```
 
-Open [the viewer](http://127.0.0.1:48591/) or open dist/index.html directly. The small index.html searches three example cities when opened as a file. Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v0.3.0-rc.1/offline.html) for the full offline index. Both offline.html and the local server search 237,395 GeoNames settlements, with prefix matching, an optional country filter and a limited alias list. City coverage and search languages are incomplete. No live geocoder is required.
+Open [the viewer](http://127.0.0.1:48591/) or open dist/index.html directly. The small index.html searches three example cities when opened as a file. Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.1/offline.html) for the full offline index. Both offline.html and the local server search 237,395 GeoNames settlements, with prefix matching, an optional country filter and a limited alias list. City coverage and search languages are incomplete. No live geocoder is required.
 
 ## Embed via JavaScript
 
@@ -84,7 +84,7 @@ returns immediately and preserves the selected stop. No tile server is enabled b
 
 ## Try an example
 
-Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v0.3.0-rc.1/offline.html)
+Download [offline.html](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.1/offline.html)
 and one file from [examples](examples). Open the viewer, choose the file and
 check the numbered stops, shaded areas or route. Export JSON to keep your edits.
 
@@ -103,8 +103,8 @@ Only include public data. A public integration URL is optional.
 
 ## Local place indexes
 
-Download [airports.json](https://github.com/HiAi-gg/newmap/releases/download/v0.3.0-rc.1/airports.json)
-or [regions.json](https://github.com/HiAi-gg/newmap/releases/download/v0.3.0-rc.1/regions.json).
+Download [airports.json](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.1/airports.json)
+or [regions.json](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.1/regions.json).
 Choose Local search pack in the viewer. Try HND, Португалия or Bavaria in the
 corresponding pack. Clear the pack to restore city search. Enter longitude,
 latitude directly for a pin. No file is uploaded. Region points represent
@@ -122,8 +122,8 @@ python3 region_pack.py ne_10m_admin_0_countries.zip ne_10m_admin_1_states_provin
 
 ## Projection engine
 
-Download [demo.html](https://github.com/HiAi-gg/newmap/releases/download/v0.3.0-rc.1/demo.html)
-and [engine.mjs](https://github.com/HiAi-gg/newmap/releases/download/v0.3.0-rc.1/engine.mjs)
+Download [demo.html](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.1/demo.html)
+and [engine.mjs](https://github.com/HiAi-gg/newmap/releases/download/v1.0.0-rc.1/engine.mjs)
 to one folder. Serve it over local HTTP and open demo.html. Both maps have
 independent state. Restart one to release its event handlers and animation.
 The default background is bundled. No tile server or telemetry is required.
@@ -141,3 +141,31 @@ It accepts coordinates in memory and has no authentication, storage, sharing,
 network or analytics client. Keep permissions, user sessions, data loading
 and revocation in your host application. Clear the canvas on session changes.
 Never place personal data in viewer links. See engine/personal.ts for input types.
+
+## 1.0 release candidate
+
+Use the viewer's examples to try events, an itinerary or a Portugal region
+table. Use ISO subdivision codes in the code,value CSV (examples/portugal.csv).
+MapSpec stays at version 1. Author coordinates stay in the document when the
+background changes. Keep your original file or host it on your own server.
+
+### Moving public links
+
+Run NEWMAP_PUBLIC_EXPORTS=examples/legacy.json bun server.ts and open
+[the sample](http://127.0.0.1:48591/embed?map=11111111-1111-4111-8111-111111111111).
+Replace the sample with a JSON array of explicitly public exports. Every included
+record is public through GET /v1/maps/:uuid. Remove it and restart to withdraw it.
+There is no write API or account migration here. Never include private passports.
+Keep the previous service available for writes and unverified links during rollout.
+
+### SDK and verification
+
+Install the release archive with bun add ./newmap-sdk.tgz. Import
+@hiai-gg/newmap, @hiai-gg/newmap/engine or @hiai-gg/newmap/personal.
+The personal renderer works in memory. The host owns authentication, sharing,
+revocation and storage. Treat the RC API as provisional until pilot acceptance.
+
+Run bun install --frozen-lockfile, bun run check, bun test, bun run build
+and python3 -B -m unittest test_atlas before submitting changes.
+To test MCP, start the service, then in qa run bun install --frozen-lockfile
+and bun client.ts http://127.0.0.1:48591/mcp.

@@ -1,3 +1,5 @@
+import { archive, read, readTools, routes } from "./service";
+import metadata from "./package.json";
 import { compose } from "./spec";
 import { catalog, type City } from "./catalog";
 const search = catalog(
@@ -42,10 +44,21 @@ const tools = [
     },
   },
 ];
-export async function api(req: Request, base: string) {
+tools.push({...tools[0],name:"search_cities"});
+const availableTools = [...tools,...readTools];
+const emptyArchive = archive([]);
+export async function api(req: Request, base: string, records=emptyArchive) {
   const url = new URL(req.url);
   const json = (data: unknown, status = 200) =>
     Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+  if (req.method === "GET" && Object.hasOwn(routes,url.pathname)) {
+    try { return json(read(routes[url.pathname],Object.fromEntries(url.searchParams),base)); }
+    catch { return json({error:"Invalid view"},400); }
+  }
+  if (req.method === "GET" && url.pathname.startsWith("/v1/maps/")) {
+    const record = records.get(url.pathname.slice("/v1/maps/".length));
+    return record ? json(record) : json({error:"Unknown map"},404);
+  }
   if (req.method === "GET" && url.pathname === "/v2/places")
     return json(
       search(
@@ -65,14 +78,16 @@ export async function api(req: Request, base: string) {
       return reply({
         protocolVersion: "2025-03-26",
         capabilities: { tools: {} },
-        serverInfo: { name: "newmap-preview", version: "0.1.0-alpha" },
+        serverInfo: { name: "newmap", version: metadata.version },
       });
     if (body.method === "notifications/initialized")
       return new Response(null, { status: 202 });
-    if (body.method === "tools/list") return reply({ tools });
+    if (body.method === "tools/list") return reply({ tools: availableTools });
     if (body.method === "tools/call") {
       const { name, arguments: a } = body.params;
-      if (name === "compose_map" || name === "search_places")
+      if (readTools.some(t=>t.name===name))
+        return reply({content:[{type:"text",text:JSON.stringify(read(name,a??{},base))}]});
+      if (name === "compose_map" || name === "search_places" || name === "search_cities")
         return reply({
           content: [
             {
@@ -126,7 +141,12 @@ if (import.meta.main) {
     "/*APP*/",
     () => ui.replaceAll(/<\/script/gi, "<\\/script"),
   );
+  const embedScript = (await bundle("embed")).replaceAll(/<\/script/gi,"<\\/script");
+  const embedded = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>NewMap</title>
+<style>body{margin:0;font:14px system-ui}main{height:100dvh;overflow:hidden}output,footer{position:absolute;background:#fff;color:#123;padding:4px}output{top:0}footer{bottom:0;right:0;font-size:11px}</style>
+<main><svg></svg></main><output></output><footer>NewMap · Natural Earth</footer><script type="module">/*${licenses.replaceAll("*/","* /").replaceAll("<","&lt;")}*/\n${embedScript}</script></html>`;
   if (process.argv[2] === "export") {
+    await Bun.write("dist/embed.html",embedded);
     await Bun.write("dist/index.html", page);
     const cities = await Bun.file(import.meta.dir + "/data/cities.json").text();
     const offline = page.replace('<script type="module">', () =>
@@ -144,6 +164,8 @@ if (import.meta.main) {
   } else {
     const port = Number(process.env.NEWMAP_PORT ?? 48591);
     const base = "http://127.0.0.1:" + port + "/";
+    const file=process.env.NEWMAP_PUBLIC_EXPORTS;
+    const records=file?archive(await Bun.file(file).json()):emptyArchive;
     Bun.serve({
       hostname: "127.0.0.1",
       port,
@@ -151,6 +173,8 @@ if (import.meta.main) {
       fetch(req) {
         if (req.headers.get("host") !== new URL(base).host)
           return new Response(null, { status: 403 });
+        if (new URL(req.url).pathname === "/embed" && req.method==="GET")
+          return new Response(embedded,{headers:{"Content-Type":"text/html;charset=utf-8","Cache-Control":"no-store"}});
         if (new URL(req.url).pathname === "/")
           return new Response(page, {
             headers: { "Content-Type": "text/html;charset=utf-8" },
@@ -162,7 +186,7 @@ if (import.meta.main) {
           return new Response(null, { status: 403 });
         if (new URL(req.url).pathname === "/mcp" && req.method === "GET")
           return new Response(null, { status: 405 });
-        return api(req, base);
+        return api(req, base,records);
       },
     });
     console.log(base);
