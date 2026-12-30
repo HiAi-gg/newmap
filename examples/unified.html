@@ -20,7 +20,7 @@ select.value = params.get('doc') ?? 'trip'
 const json = url => () => fetch(url).then(r => r.json())
 const map = window.map = createMap(document.querySelector('#map'), {
   document: docs[select.value], theme: params.get('theme') ?? undefined,
-  detail: json('./data/countries-50m.json'), context: json('./data/context-cities.json'),
+  detail: json('./data/countries-50m.json'), context: json('./data/context-cities.json'), towns: json('./data/context-towns.json'),
   streets: openFreeMap(maplibreFrom('./vendor')),
   onView: (v, engine) => { out.textContent = engine + ' · ' + v.zoom },
 })

@@ -1,7 +1,8 @@
 NewMap by HiAi. The MIT license covers the project's own code.
 Data and third-party software retain their original terms.
 
-data/admin1.json, data/aliases.json and data/context-cities.json: derived from GeoNames
+data/admin1.json, data/aliases.json, data/context-cities.json and
+data/context-towns.json: derived from GeoNames
 admin1CodesASCII and cities500 (2026-12-30 snapshot), CC BY 4.0. Changes:
 region names were aligned with data/cities.json larger cities were selected,
 and alternate names were normalized.

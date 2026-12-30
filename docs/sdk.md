@@ -28,11 +28,18 @@ That page makes no network requests beyond its own files. Everything else is opt
 | Option | Effect |
 | --- | --- |
 | `detail`, `context` | Finer borders and city names from `data/countries-50m.json` and `data/context-cities.json` |
+| `towns` | Function that loads `data/context-towns.json`. Called once, when the reader zooms into a region |
+| `projection` in the document | `"equalEarth"` (default) or `"mercator"` for the flat map |
 | `streets: openFreeMap(maplibreFrom('./vendor'))` | Street map with your own copy of MapLibre |
 | `confirmStreets` | Ask the reader before the first tile request |
 | `globe` | Your WebGL globe instead of the built-in Canvas globe |
 | `theme`, `palette` | Light, dark or automatic colors, or your own |
 | `editable`, `onMoveMarker`, `onPoint`, `onSelect` | Build an editor |
+
+Equal Earth keeps the relative area of every country, so use it to compare
+countries. Mercator keeps local shapes and directions and enlarges areas near
+the poles. `map.setProjection('equalEarth' | 'mercator' | 'globe')` switches at
+any time. Street maps always use Mercator tiles.
 
 The returned object has update, select, focus, fit, getView, setView,
 setProjection, setTheme, streets, world, play, pause, seek, reset, image and
@@ -113,6 +120,9 @@ The default background is bundled. No tile server or telemetry is required.
 Use createMapEngine(svg, viewport, state, hooks) as shown in the demo.
 Await engine.ready, then use set, lookAt, setAnnotations and destroy.
 Pass optional atlas and physical layer URLs only from trusted host configuration.
+Call `setNames({ cities, towns })` with the rows of the two context files to show
+countries, capitals and cities, `setDetail(topology)` for finer borders,
+`countries()` for a picker and `selectCountry(name)` to move there.
 The countrySubtitle callback lets the host provide its own statistics.
 Grid overlays are illustrative. No official endorsement is implied.
 

@@ -1,5 +1,16 @@
 # NewMap releases
 
+## 1.6.0
+
+Equal Earth and Mercator side by side, a map with names, and routes that follow roads.
+
+- Flat maps open in Equal Earth, which keeps true relative areas. Mercator is a full second choice in Studio, in links and in the SDK: `"projection": "mercator"` in a document, or `map.setProjection('mercator')`. Older documents open as before.
+- Every UN member and observer state has its name and capital, along with territories. More cities appear as you zoom in, then 22,000 towns from `data/context-towns.json`, which loads only when needed.
+- Studio finds car, bicycle and walking routes on real roads as soon as you choose them, and again when you move, add or reorder stops. Before, a straight line stayed until you pressed a second button.
+- Long road routes work. A drive across several countries used to be rejected because its line had too many points. Lines are now simplified without a visible change, also in share links. Ferries no longer make a route fail.
+- When a road service finds no way between two stops, Studio says so and keeps the straight line.
+- The projection engine has `setNames`, `setDetail`, `countries` and `selectCountry`, and `lookAt` centers latitude on flat maps too.
+
 ## 1.5.0
 
 - Studio finds streets, addresses and sights. It asks before the first request, because the search goes to Photon, a free OpenStreetMap service. City search still works without it.

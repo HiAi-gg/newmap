@@ -9,6 +9,7 @@ Make a map, share it as a link, or build it into your product. Free and open sou
 ## What it does
 
 - **Studio** makes maps in the browser: search or click to add places, draw flights and real walking, cycling or driving routes, play the journey, color countries, and import CSV or GeoJSON. Drafts stay on your device.
+- **True country sizes.** World maps open in Equal Earth, with every country and capital named. Mercator and a globe are one click away.
 - **One engine** draws a flat map, a globe and streets under one camera. The world map needs no network and no WebGL. Streets are optional and use OpenStreetMap data.
 - **Links hold the map.** Nothing is uploaded, so there is nothing to host and no account to lose.
 - **Agents can use it.** The MCP server searches cities and returns a ready map link.

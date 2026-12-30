@@ -57,7 +57,7 @@ export const UN_TRUE_AREAS: Record<InspectKey, TrueArea> = {
     mercatorDistortionPct: Math.round(localMercatorGain(72)),
     center: [-40, 72],
     scaleTier: '25M',
-    desc: 'Actual size: 2.16M km² (1/14th of Africa). On legacy Mercator maps it falsely appears larger than South America.',
+    desc: 'Actual size: 2.16M km² (1/14th of Africa). On a Mercator map it looks about as large as Africa.',
   },
   southamerica: {
     name: 'South American Continent',
