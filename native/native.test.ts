@@ -75,7 +75,7 @@ test('street layers are plain data with groups, prices, routes and a tinted styl
 });
 
 test('the light entry never touches the page', async () => {
-  const build = await Bun.build({ entrypoints: ['native.ts'], target: 'browser' });
+  const build = await Bun.build({ entrypoints: [import.meta.dir + '/../native.ts'], target: 'browser' });
   const text = (await build.outputs[0].text()).replace(/\/\/.*$/gm, '');
   for (const word of ['localStorage', 'matchMedia', 'HTMLElement', 'createElement(', 'countries-110m']) expect(text).not.toContain(word);
 }, 20000);
