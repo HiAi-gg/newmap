@@ -181,7 +181,7 @@ function placesTab(): Node[] {
   out.push(h('ol', { class: 'stops' + (road && !route.path ? ' road' : ''), style: route?.color || spec.accent ? '--c:' + (route?.color ?? spec.accent) : '' }, ...spec.markers.map((m, i) => stopRow(m, i, stops, spec.markers.length))));
   return [h('div', { class: 'stack' }, ...out)];
 }
-const TRAVEL_NAMES: Record<TravelIcon, string> = { plane: 'Plane', walk: 'Person', bike: 'Bicycle', car: 'Car', bus: 'Bus', train: 'Train', ship: 'Ship', dot: 'Dot' };
+const TRAVEL_NAMES: Record<TravelIcon, string> = { plane: 'Plane', walk: 'Person', bike: 'Bicycle', car: 'Car', dot: 'Dot' };
 /** What moves along the route. The way of travel decides until the author chooses. */
 function travelPicker(route: Road) {
   const usual = TRAVEL_BY_MODE[route.mode], own = route.icon && !isTravelIcon(route.icon) ? route.icon : undefined, now = own ? undefined : route.icon ?? usual;

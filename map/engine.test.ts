@@ -240,7 +240,8 @@ test('disputed land follows the United Nations position, and open borders are da
 
 test('a route keeps a built-in or own travel icon and refuses anything else', () => {
   const own = 'data:image/webp;base64,UklGRgAA', with_ = (icon?: string): MapSpec => ({ ...trip, routes: [{ ...trip.routes![0], icon }] });
-  for (const icon of ['plane', 'ship', 'dot', own]) expect(validate(with_(icon)).routes![0].icon).toBe(icon);
+  for (const icon of ['plane', 'car', 'dot', own]) expect(validate(with_(icon)).routes![0].icon).toBe(icon);
+  for (const icon of ['bus', 'train', 'ship']) expect(validate(with_(icon)).routes![0].icon).toBeUndefined();
   expect(validate(with_()).routes![0]).not.toHaveProperty('icon');
   for (const icon of ['rocket', 'toString', 'https://example.org/a.png', 'data:image/svg+xml;base64,PHN2Zz4=', 'data:image/png;base64,' + 'A'.repeat(20000), own + '"><script>']) expect(() => validate(with_(icon))).toThrow('icon');
 });

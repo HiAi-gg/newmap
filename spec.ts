@@ -1,5 +1,5 @@
 import { line, type Point } from "./layers";
-import { isIcon, isPicture, isTravelIcon, type IconName, type TravelIcon } from "./map/icons";
+import { isIcon, isPicture, isTravelIcon, RETIRED_TRAVEL, type IconName, type TravelIcon } from "./map/icons";
 /** Only id, label and coordinates are required. Readers before 1.1 ignore the rest. */
 export type Marker = {
   id: string;
@@ -160,12 +160,13 @@ export function validate(data: unknown): MapSpec {
         throw Error(p + ".stops");
       for (const n of [r.km, r.minutes])
         if (n !== undefined && (!Number.isFinite(n) || n < 0)) throw Error(p + ".distance");
-      if (r.icon !== undefined && !isTravelIcon(r.icon) && !isPicture(r.icon)) throw Error(p + ".icon");
+      const icon = RETIRED_TRAVEL.includes(r.icon as string) ? undefined : r.icon;
+      if (icon !== undefined && !isTravelIcon(icon) && !isPicture(icon)) throw Error(p + ".icon");
       return compact<Route>({
         id, mode: r.mode, stops: [...r.stops],
         label: text(r.label, 120, p + ".label"), color: color(r.color, p + ".color"),
         path: r.path?.length ? line(r.path) : undefined, km: r.km, minutes: r.minutes,
-        attribution: text(r.attribution, 200, p + ".attribution"), icon: r.icon,
+        attribution: text(r.attribution, 200, p + ".attribution"), icon,
       });
     });
     if (new Set(routes.map((r) => r.icon ?? "")).size > 12) throw Error("Too many route icons");

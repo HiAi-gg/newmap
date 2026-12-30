@@ -1,5 +1,9 @@
 # NewMap releases
 
+## 1.7.1
+
+- Bus, train and ship are no longer travel icons, because NewMap does not build routes for them. A map that already uses one opens with the icon of its way of travel. The train and ship icons for places stay.
+
 ## 1.7.0
 
 Borders as the United Nations shows them.

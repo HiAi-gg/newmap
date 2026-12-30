@@ -55,7 +55,7 @@ No code needed? Choose Share in Studio and paste the iframe.
 claude mcp add --transport http newmap https://newmap.online/map-api/mcp
 ```
 
-Then ask for "a map of a week in Portugal by train". Other clients need only the address. See [REST and MCP](docs/api.md).
+Then ask for "a map of a week in Portugal by car". Other clients need only the address. See [REST and MCP](docs/api.md).
 
 ## Run it yourself
 

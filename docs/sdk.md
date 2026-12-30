@@ -50,10 +50,10 @@ servers for more. See [examples/unified.html](../examples/unified.html).
 
 ### What moves along a route
 
-During playback a plane, person, bicycle or car follows the route, chosen by `mode`. Set `icon` on a route to `plane`, `walk`, `bike`, `car`, `bus`, `train`, `ship` or `dot`. Your own picture works too: a PNG or WebP data URL of up to 20,000 characters, for example a 96 pixel square. It travels inside the map, so nothing is loaded from another site.
+During playback a plane, person, bicycle or car follows the route, chosen by `mode`. Set `icon` on a route to `plane`, `walk`, `bike`, `car` or `dot`. Your own picture works too: a PNG or WebP data URL of up to 20,000 characters, for example a 96 pixel square. It travels inside the map, so nothing is loaded from another site.
 
 ```js
-routes: [{ id: 'trip', mode: 'drive', stops: ['lis', 'opo'], icon: 'bus' }]
+routes: [{ id: 'trip', mode: 'drive', stops: ['lis', 'opo'], icon: 'dot' }]
 ```
 
 ## The classic mount function

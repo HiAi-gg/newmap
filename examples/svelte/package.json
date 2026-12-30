@@ -7,7 +7,7 @@
     "build": "svelte-check && vite build"
   },
   "dependencies": {
-    "@hiai-gg/newmap": "https://github.com/HiAi-gg/newmap/releases/download/v1.7.0/newmap-sdk.tgz"
+    "@hiai-gg/newmap": "https://github.com/HiAi-gg/newmap/releases/download/v1.7.1/newmap-sdk.tgz"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
