@@ -1,5 +1,9 @@
 # NewMap releases
 
+## Unreleased
+
+- Every MCP tool of the self-hosted server says that it only reads, so AI clients can skip needless confirmations.
+
 ## 1.9.0
 
 For phones: native apps and mobile pages.

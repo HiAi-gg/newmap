@@ -1,4 +1,4 @@
-import { archive, read, readTools, routes } from "./service";
+import { archive, read, readOnly, readTools, routes } from "./service";
 import { ICONS, TRAVEL } from "./map/icons";
 import brandWord from "./brand/word.json";
 import metadata from "./package.json";
@@ -69,7 +69,7 @@ const tools = [
   },
 ];
 tools.push({...tools[0],name:"search_cities"});
-const availableTools = [...tools,...readTools];
+const availableTools = [...tools.map(t=>({...t,annotations:readOnly})),...readTools];
 const emptyArchive = archive([]);
 export async function api(req: Request, base: string, records=emptyArchive) {
   const url = new URL(req.url);

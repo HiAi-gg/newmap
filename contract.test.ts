@@ -21,6 +21,7 @@ test('release metadata matches the local server and advertised composition input
   expect(registry.version).toBe(metadata.version);
   expect((await rpc('initialize')).result.serverInfo.version).toBe(metadata.version);
   const tools=(await rpc('tools/list')).result.tools;
+  for(const tool of tools) expect([tool.name,tool.annotations]).toEqual([tool.name,{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}]);
   const props=tools.find((t:{name:string})=>t.name==='compose_map').inputSchema.properties;
   expect(Object.keys(props)).toEqual(expect.arrayContaining(['version','markers','style','flight','values']));
 });

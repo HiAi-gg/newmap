@@ -21,8 +21,10 @@ const number={type:'number'};
 const string={type:'string'};
 const pair={type:'array',items:number,minItems:2,maxItems:2};
 const options = {projection:string, tier:string, lon:number,lat:number,flip:{type:'boolean'}};
+/** Every local tool only reads or calculates. Nothing is stored and no outside service is called. */
+export const readOnly={readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false};
 function tool(name:string, description:string,properties:Record<string,unknown>,required:string[]=[]){
-  return {name,description,inputSchema:{type:'object',properties,required},annotations:{readOnlyHint:true}};
+  return {name,description,inputSchema:{type:'object',properties,required},annotations:readOnly};
 }
 export const readTools = [
   tool('health','Check local service health',{}),
